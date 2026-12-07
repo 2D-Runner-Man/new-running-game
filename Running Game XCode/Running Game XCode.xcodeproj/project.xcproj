@@ -11,7 +11,7 @@
     ],
   },
   "files": [
-    { "kind": "folder", "path": "Running Game XCode", "target-membership": [ "Running Game XCode" ] },
+    { "path": "Running-Game-XCode-Info.plist" },
     {
       "kind": "group",
       "name": "Products",
@@ -19,6 +19,7 @@
         { "path": "<PRODUCTS>/Running Game XCode.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
       ],
     },
+    { "kind": "folder", "path": "Running Game XCode", "target-membership": [ "Running Game XCode" ] },
   ],
   "targets": [
     {
@@ -38,6 +39,7 @@
         "ENABLE_PREVIEWS": "YES",
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "Running-Game-XCode-Info.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "Running Game",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]": "YES",

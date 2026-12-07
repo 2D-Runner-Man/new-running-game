@@ -11,38 +11,7 @@ class GameScene: SKScene {
     let backgroundSpeed: CGFloat = 100
     let backgroundOverlap: CGFloat = 2
     
-//    var idleTextures: [SKTexture] =
-//    [SKTexture(imageNamed: "idle1"),
-//    SKTexture(imageNamed: "idle2")]
-//    
-//    var runTextures: [SKTexture] = []
-//
-//    let jumpUpTexture = SKTexture(imageNamed: "jumpUp")
-//    let jumpFallTexture = SKTexture(imageNamed: "jumpFall")
-//    
-//    let controlsAreaHeight: CGFloat = 100
-//
-//    var currentAnimation = ""
-//    var facingRight = true
-    
-    ///// MARK: - Red-haired Boy Frames
-
-//    var idleTextures: [SKTexture] = [
-//        SKTexture(imageNamed: "redBoyIdle1"),
-//        SKTexture(imageNamed: "redBoyIdle2")
-//    ]
-//
-//    var runTextures: [SKTexture] = []
-//
-//    let jumpUpTexture = SKTexture(imageNamed: "redBoyJumpUp")
-//    let jumpFallTexture = SKTexture(imageNamed: "redBoyJumpFall")
-//    let hitTexture = SKTexture(imageNamed: "redBoyHit")
-//
-//    var isHitAnimating = false
-//    let hitAnimationDuration: TimeInterval = 0.35
-    
     // MARK: - Character Animation Frames
-
     var idleTextures: [SKTexture] = []
     var runTextures: [SKTexture] = []
     var hitTextures: [SKTexture] = []
@@ -68,7 +37,58 @@ class GameScene: SKScene {
 
     let invincibilityDuration: TimeInterval = 2.0
     var lifeIcons: [SKSpriteNode] = []
+    
+#if DEBUG
 
+    // MARK: - Keyboard Controls
+    func handleKeyDown(_ keyCode: UIKeyboardHIDUsage) {
+
+        guard currentScreen == .playing,
+              !isGameOver,
+              !isLevelTransitioning else { return }
+
+        // Pause or resume using Escape
+        if keyCode == .keyboardEscape {
+            togglePause()
+            return
+        }
+
+        guard !isGamePaused else { return }
+
+        switch keyCode {
+
+        case .keyboardLeftArrow:
+            movingLeft = true
+
+        case .keyboardRightArrow:
+            movingRight = true
+
+        case .keyboardSpacebar:
+            jump()
+
+        default:
+            break
+        }
+    }
+
+    // MARK: - Keyboard Release
+    func handleKeyUp(_ keyCode: UIKeyboardHIDUsage) {
+
+        switch keyCode {
+
+        case .keyboardLeftArrow:
+            movingLeft = false
+
+        case .keyboardRightArrow:
+            movingRight = false
+
+        default:
+            break
+        }
+    }
+
+    #endif
+    
     // MARK: - Movement
     var movingLeft = false
     var movingRight = false
@@ -128,6 +148,11 @@ class GameScene: SKScene {
 
     var selectedCharacter: PlayableCharacter = .redBoy
     
+    // MARK: - Level System
+    var currentLevel = 1
+
+    let levelTwoRequiredScore = 15000
+    
     // MARK: - Skull-Biting Enemies
     var skullEnemies: [SKSpriteNode] = []
     var skullTextures: [SKTexture] = []
@@ -140,11 +165,30 @@ class GameScene: SKScene {
     
     var skullSoundPlayer: AVAudioPlayer?
     
+    var isLevelTransitioning = false
+    
     // MARK: - Bee Enemies
     var beeEnemies: [SKSpriteNode] = []
     var beeSpawnTimer: TimeInterval = 0
     let beeSpawnInterval: TimeInterval = 5
     let beeSpeed: CGFloat = 250
+    
+    // MARK: - Apple Monster Enemies
+    var appleEnemies: [SKSpriteNode] = []
+    var appleSpawnTimer: TimeInterval = 0
+
+    let appleSpawnInterval: TimeInterval = 6.0
+    let appleSpeed: CGFloat = 150
+
+    let appleSize = CGSize(width: 60, height: 70)
+    
+    // MARK: - Land Monster
+    var landEnemies: [SKSpriteNode] = []
+    var landSpawnTimer: TimeInterval = 0
+
+    let landSpawnInterval: TimeInterval = 4.0
+
+    let landSize = CGSize(width: 65, height: 65)
     
     // MARK: - Scoring
     var score = 0
@@ -158,6 +202,10 @@ class GameScene: SKScene {
     
     // MARK: - Game Over
     var isGameOver = false
+    
+    // MARK: - Pause System
+    var isGamePaused = false
+    var pauseButton = SKShapeNode()
 
     // MARK: - Frame Timing
     var lastUpdateTime: TimeInterval = 0
@@ -184,7 +232,8 @@ class GameScene: SKScene {
 
         guard let musicURL = Bundle.main.url(
             forResource: "backgroundMusic",
-            withExtension: "mp3"
+            withExtension: "mp3",
+//            subdirectory: "Sounds"
         ) else {
             print("Background music file not found")
             return
@@ -326,14 +375,14 @@ class GameScene: SKScene {
         overlay.addChild(background)
 
         // Title
-        let title = SKLabelNode(fontNamed: "Arial-BoldMT")
+        let title = SKLabelNode(fontNamed: "Matemasie-Regular")
         title.text = "SELECT YOUR CHARACTER"
         title.fontSize = 40
         title.fontColor = .white
 
         title.position = CGPoint(
             x: size.width / 2,
-            y: size.height - 75
+            y: size.height - 105
         )
 
         title.zPosition = 1
@@ -353,7 +402,7 @@ class GameScene: SKScene {
 
             // Character selection card
             let card = SKShapeNode(
-                rectOf: CGSize(width: 160, height: 180),
+                rectOf: CGSize(width: 160, height: 170),
                 cornerRadius: 15
             )
 
@@ -365,7 +414,7 @@ class GameScene: SKScene {
 
             card.position = CGPoint(
                 x: x,
-                y: size.height / 2 - 25
+                y: size.height / 2 - 15
             )
 
             card.zPosition = 2
@@ -376,7 +425,7 @@ class GameScene: SKScene {
             )
 
             preview.size = CGSize(width: 75, height: 125)
-            preview.position.y = 20
+            preview.position.y = 0
             preview.zPosition = 1
 
             let frames = (1...2).map {
@@ -449,7 +498,7 @@ class GameScene: SKScene {
         overlay.addChild(background)
 
         // Title
-        let title = SKLabelNode(fontNamed: "Arial-BoldMT")
+        let title = SKLabelNode(fontNamed: "LuckiestGuy-Regular")
         title.text = "Enter your name"
         title.fontSize = 45
         title.fontColor = .white
@@ -552,6 +601,119 @@ class GameScene: SKScene {
         )
 
         viewController.present(alert, animated: true)
+    }
+    
+    // MARK: - Change Level Background
+    func changeLevelBackground(imageName: String) {
+
+        let texture = SKTexture(imageNamed: imageName)
+
+        background1.texture = texture
+        background2.texture = texture
+    }
+    
+    // MARK: - Level Introduction
+    func showLevelAnnouncement() {
+
+        guard !isLevelTransitioning else { return }
+        isLevelTransitioning = true
+
+        // Black screen
+        let overlay = SKSpriteNode(
+            color: .black,
+            size: size
+        )
+
+        overlay.name = "levelIntroduction"
+
+        overlay.position = CGPoint(
+            x: size.width / 2,
+            y: size.height / 2
+        )
+
+        overlay.zPosition = 1000
+
+        addChild(overlay)
+
+        // Level title
+        let announcement = SKLabelNode(
+            fontNamed: "LuckiestGuy-Regular"
+        )
+
+        announcement.text = "LEVEL \(currentLevel)"
+        announcement.fontSize = 75
+        announcement.fontColor = .white
+
+        announcement.position = .zero
+        announcement.verticalAlignmentMode = .center
+        announcement.horizontalAlignmentMode = .center
+
+        announcement.zPosition = 1
+        announcement.alpha = 0
+
+        overlay.addChild(announcement)
+
+        // Animate the level title
+        announcement.run(
+            SKAction.sequence([
+                .fadeIn(withDuration: 0.4),
+                .wait(forDuration: 1.5),
+                .fadeOut(withDuration: 0.4)
+            ])
+        )
+
+        // Fade from black into gameplay
+        overlay.run(
+            SKAction.sequence([
+                .wait(forDuration: 2.3),
+                .fadeOut(withDuration: 1.0),
+                .removeFromParent(),
+
+                .run { [weak self] in
+                    self?.lastUpdateTime = 0
+                    self?.isLevelTransitioning = false
+                }
+            ])
+        )
+    }
+    
+    // MARK: - Clear Level Enemies
+    func clearLevelEnemies() {
+
+        // Remove apple monsters
+        for apple in appleEnemies {
+            apple.removeFromParent()
+        }
+
+        // Remove land monsters
+        for monster in landEnemies {
+            monster.removeFromParent()
+        }
+
+        // Clear enemy arrays
+        appleEnemies.removeAll()
+        landEnemies.removeAll()
+
+        // Reset spawn timers
+        appleSpawnTimer = 0
+        landSpawnTimer = 0
+    }
+    
+    // MARK: - Check Level Progression
+    func checkLevelProgression() {
+
+        if currentLevel == 1 &&
+            score >= levelTwoRequiredScore {
+
+            currentLevel = 2
+
+            changeLevelBackground(
+                imageName: "mountainBackground"
+            )
+
+            clearLevelEnemies()
+            showLevelAnnouncement()
+        }
     }
 
     func loadSkullAnimations() {
@@ -731,13 +893,14 @@ class GameScene: SKScene {
             switch selectedCharacter {
 
             case .redBoy:
-                player.size.width = 50
+                player.size.width = 55
+                player.size.height = 95
 
             case .chineseBoy:
                 player.size.width = 50
 
             case .cat:
-                player.size.width = 50
+                player.size.width = 55
             }
             
             player.run(
@@ -763,17 +926,22 @@ class GameScene: SKScene {
     // MARK: - Scene Setup
     override func didMove(to view: SKView) {
         
-       setupScoreLabel()
+    #if DEBUG
+    becomeFirstResponder()
+    #endif
 
+       setupScoreLabel()
+       setupPauseButton()
+        
        // MARK: - Scrolling Mountain Background
        backgroundColor = .black
 
        background1 = SKSpriteNode(
-           imageNamed: "mountainBackground2"
+           imageNamed: "grassBackground"
        )
 
        background2 = SKSpriteNode(
-           imageNamed: "mountainBackground2"
+           imageNamed: "grassBackground"
        )
 
         background1.size = CGSize(
@@ -872,6 +1040,164 @@ class GameScene: SKScene {
 
         button.removeAction(forKey: "buttonPop")
         button.run(animation, withKey: "buttonPop")
+    }
+    
+    // MARK - Pause Game
+    func pauseGame() {
+
+        guard currentScreen == .playing,
+              !isGameOver,
+              !isLevelTransitioning,
+              !isGamePaused else { return }
+
+        isGamePaused = true
+
+        movingLeft = false
+        movingRight = false
+        activeTouches.removeAll()
+
+        backgroundMusic?.pause()
+
+        // Freeze existing gameplay nodes and animations
+        for node in children {
+            node.isPaused = true
+        }
+
+        let overlay = SKNode()
+        overlay.name = "pauseOverlay"
+        overlay.zPosition = 900
+
+        // Dark transparent background
+        let background = SKSpriteNode(
+            color: .black.withAlphaComponent(0.65),
+            size: size
+        )
+
+        background.position = CGPoint(
+            x: size.width / 2,
+            y: size.height / 2
+        )
+
+        overlay.addChild(background)
+
+        // Paused title
+        let title = SKLabelNode(
+            fontNamed: "LuckiestGuy-Regular"
+        )
+
+        title.text = "GAME PAUSED"
+        title.fontSize = 60
+        title.fontColor = .white
+
+        title.position = CGPoint(
+            x: size.width / 2,
+            y: size.height / 2 + 60
+        )
+
+        overlay.addChild(title)
+
+        // Resume button
+        let resumeButton = SKShapeNode(
+            rectOf: CGSize(width: 200, height: 55),
+            cornerRadius: 10
+        )
+
+        resumeButton.name = "resumeButton"
+        resumeButton.fillColor = .white
+        resumeButton.strokeColor = .black
+        resumeButton.lineWidth = 3
+
+        resumeButton.position = CGPoint(
+            x: size.width / 2,
+            y: size.height / 2 - 40
+        )
+
+        let resumeLabel = SKLabelNode(
+            fontNamed: "Arial-BoldMT"
+        )
+
+        resumeLabel.text = "RESUME"
+        resumeLabel.name = "resumeButton"
+        resumeLabel.fontSize = 25
+        resumeLabel.fontColor = .black
+        resumeLabel.verticalAlignmentMode = .center
+
+        resumeButton.addChild(resumeLabel)
+        overlay.addChild(resumeButton)
+
+        addChild(overlay)
+    }
+    
+    // MARK: - Resume Game
+    func resumeGame() {
+
+        guard isGamePaused else { return }
+
+        childNode(withName: "pauseOverlay")?
+            .removeFromParent()
+
+        // Resume gameplay animations
+        for node in children {
+            node.isPaused = false
+        }
+
+        movingLeft = false
+        movingRight = false
+        activeTouches.removeAll()
+
+        lastUpdateTime = 0
+        isGamePaused = false
+
+        backgroundMusic?.play()
+    }
+
+    // MARK: - Toggle Pause
+    func togglePause() {
+
+        if isGamePaused {
+            resumeGame()
+        } else {
+            pauseGame()
+        }
+    }
+
+    
+    // MARK: - Create Pause Button
+    func setupPauseButton() {
+
+        pauseButton = SKShapeNode(
+            rectOf: CGSize(width: 55, height: 35),
+            cornerRadius: 8
+        )
+
+        pauseButton.name = "pauseButton"
+        pauseButton.fillColor = .black.withAlphaComponent(0.85)
+        pauseButton.strokeColor = .clear
+
+        pauseButton.position = CGPoint(
+            x: size.width - 40,
+            y: size.height - 35
+        )
+
+        pauseButton.zPosition = 100
+
+        // Create the two pause bars
+        for x in [-5.0, 5.0] {
+
+            let bar = SKShapeNode(
+                rectOf: CGSize(width: 4, height: 18),
+                cornerRadius: 1
+            )
+
+            bar.fillColor = .white
+            bar.strokeColor = .clear
+            bar.position.x = CGFloat(x)
+            bar.name = "pauseButton"
+
+            pauseButton.addChild(bar)
+        }
+
+        addChild(pauseButton)
     }
     
     // MARK: - Create Touch Button
@@ -1012,7 +1338,7 @@ class GameScene: SKScene {
         // Play coin collection sound
         run(
             SKAction.playSoundFileNamed(
-                "coinGet.mp3",
+                "Sounds/coinGet.mp3",
                 waitForCompletion: false
             )
         )
@@ -1022,7 +1348,8 @@ class GameScene: SKScene {
     func playSkullSound() {
         guard let soundURL = Bundle.main.url(
             forResource: "skull-sound",
-            withExtension: "wav"
+            withExtension: "wav",
+//            subdirectory: "Sounds"
         ) else {
             return
         }
@@ -1152,6 +1479,111 @@ class GameScene: SKScene {
         }
     }
     
+    // MARK: - Apple Monster Animation
+    func createAppleAnimation() -> SKAction {
+        let appleFrames = [
+            SKTexture(imageNamed: "appleWalk1"),
+            SKTexture(imageNamed: "appleWalk2")
+        ]
+
+        let animation = SKAction.animate(
+            with: appleFrames,
+            timePerFrame: 0.15
+        )
+
+        return SKAction.repeatForever(animation)
+    }
+    
+    // MARK: - Spawn Apple Monster
+    func spawnAppleEnemy() {
+        let apple = SKSpriteNode(imageNamed: "appleWalk1")
+
+        apple.size = appleSize
+
+        apple.position = CGPoint(
+            x: size.width + 50,
+            y: groundHeight + apple.size.height / 2
+        )
+
+        apple.zPosition = 5
+        apple.name = "appleEnemy"
+
+        apple.run(createAppleAnimation())
+
+        addChild(apple)
+        appleEnemies.append(apple)
+    }
+    
+    // MARK: - Update Apple Monsters
+    func updateAppleEnemies(deltaTime: CGFloat) {
+        for apple in appleEnemies.reversed() {
+
+            // Move left
+            apple.position.x -= appleSpeed * deltaTime
+
+            // Detect collision with player
+            if apple.frame.intersects(player.frame) {
+                takeDamage()
+
+                if isGameOver {
+                    return
+                }
+            }
+
+            // Remove when off-screen
+            if apple.position.x < -apple.size.width {
+                apple.removeFromParent()
+
+                appleEnemies.removeAll {
+                    $0 === apple
+                }
+            }
+        }
+    }
+    
+    // MARK: - Spawn Land Monster
+    func spawnLandEnemy() {
+        let monster = SKSpriteNode(imageNamed: "landMonster")
+
+        monster.size = landSize
+
+        monster.position = CGPoint(
+            x: size.width + 50,
+            y: groundHeight + monster.size.height / 2
+        )
+
+        monster.zPosition = 5
+        monster.name = "landEnemy"
+
+        addChild(monster)
+        landEnemies.append(monster)
+    }
+    
+    // MARK: - Update Land Monsters
+    func updateLandEnemies(deltaTime: CGFloat) {
+        for monster in landEnemies.reversed() {
+
+            // Move at the same speed as the background
+            monster.position.x -= backgroundSpeed * deltaTime
+
+            if monster.frame.intersects(player.frame) {
+                takeDamage()
+
+                if isGameOver {
+                    return
+                }
+            }
+
+            if monster.position.x < -monster.size.width {
+                monster.removeFromParent()
+
+                landEnemies.removeAll {
+                    $0 === monster
+                }
+            }
+        }
+    }
+    
     func addScrollingResultsBackground(to overlay: SKNode) {
 
         let backgroundContainer = SKNode()
@@ -1219,7 +1651,7 @@ class GameScene: SKScene {
         addScrollingResultsBackground(to: overlay)
 
         // Title
-        let title = SKLabelNode(fontNamed: "Arial-BoldMT")
+        let title = SKLabelNode(fontNamed: "LuckiestGuy-Regular")
         title.text = "YOUR RESULTS"
         title.fontSize = 50
         title.fontColor = .black
@@ -1300,24 +1732,57 @@ class GameScene: SKScene {
             overlay.addChild(newHighScoreLabel)
 
             // Blinking animation
-            let fadeOut = SKAction.fadeAlpha(
-                to: 0.2,
-                duration: 0.5
-            )
-
-            let fadeIn = SKAction.fadeAlpha(
-                to: 1.0,
-                duration: 0.5
-            )
-
-            let blinkAnimation = SKAction.repeatForever(
+//            let fadeOut = SKAction.fadeAlpha(
+//                to: 0.2,
+//                duration: 0.5
+//            )
+//
+//            let fadeIn = SKAction.fadeAlpha(
+//                to: 1.0,
+//                duration: 0.5
+//            )
+//
+//            let blinkAnimation = SKAction.repeatForever(
+//                SKAction.sequence([
+//                    fadeOut,
+//                    fadeIn
+//                ])
+//            )
+            
+             let flash = SKAction.repeatForever(
                 SKAction.sequence([
-                    fadeOut,
-                    fadeIn
+                    SKAction.fadeAlpha(to: 0.2, duration: 0.4),
+                    SKAction.fadeAlpha(to: 1.0, duration: 0.4)
                 ])
+             )
+
+            newHighScoreLabel.run(flash)
+            
+            // MARK: - High Score Trophies
+            let leftTrophy = SKSpriteNode(imageNamed: "trophy")
+            let rightTrophy = SKSpriteNode(imageNamed: "trophy")
+
+            leftTrophy.size = CGSize(width: 40, height: 40)
+            rightTrophy.size = CGSize(width: 40, height: 40)
+
+            let trophySpacing: CGFloat = 30
+            let textWidth = newHighScoreLabel.frame.width
+
+            leftTrophy.position = CGPoint(
+                x: newHighScoreLabel.position.x - textWidth / 2 - trophySpacing,
+                y: newHighScoreLabel.frame.midY
             )
 
-            newHighScoreLabel.run(blinkAnimation)
+            rightTrophy.position = CGPoint(
+                x: newHighScoreLabel.position.x + textWidth / 2 + trophySpacing,
+                y: newHighScoreLabel.frame.midY
+            )
+
+            leftTrophy.zPosition = newHighScoreLabel.zPosition
+            rightTrophy.zPosition = newHighScoreLabel.zPosition
+
+            overlay.addChild(leftTrophy)
+            overlay.addChild(rightTrophy)
         }
         // Add the Results Screen to the scene
             addChild(overlay)
@@ -1554,10 +2019,10 @@ class GameScene: SKScene {
     // MARK: - Update Game
     override func update(_ currentTime: TimeInterval) {
         
-        guard currentScreen == .playing && !isGameOver else {
-            lastUpdateTime = currentTime
-            return
-        }
+        guard currentScreen == .playing,
+              !isGameOver,
+              !isLevelTransitioning,
+              !isGamePaused else { return }
 
         if lastUpdateTime == 0 {
             lastUpdateTime = currentTime
@@ -1580,6 +2045,8 @@ class GameScene: SKScene {
             scoreLabel.text = "Score: \(score)"
         }
         
+        checkLevelProgression()
+
         // Scroll mountains continuously
         scrollBackground(deltaTime: deltaTime)
 
@@ -1658,26 +2125,61 @@ class GameScene: SKScene {
         
         
         // MARK: - Skull Enemy Spawning
-        skullSpawnTimer += deltaTime
-
-        if skullSpawnTimer >= skullSpawnInterval {
-            spawnSkullEnemy()
-            skullSpawnTimer = 0
-        }
-
-        // Move skull enemies
-        updateSkullEnemies(deltaTime: deltaTime)
+//        skullSpawnTimer += deltaTime
+//
+//        if skullSpawnTimer >= skullSpawnInterval {
+//            spawnSkullEnemy()
+//            skullSpawnTimer = 0
+//        }
+//
+//        // Move skull enemies
+//        updateSkullEnemies(deltaTime: deltaTime)
+//        
+//        // Spawn bees every 5 seconds
+//        beeSpawnTimer += deltaTime
+//
+//        if beeSpawnTimer >= beeSpawnInterval {
+//            spawnBeeEnemy()
+//            beeSpawnTimer = 0
+//        }
+//
+//        // Update existing bees
+//        updateBeeEnemies(deltaTime: CGFloat(deltaTime))
         
-        // Spawn bees every 5 seconds
-        beeSpawnTimer += deltaTime
+//        // Apple Monster Spawn Timer
+//        appleSpawnTimer += deltaTime
+//
+//        if appleSpawnTimer >= appleSpawnInterval {
+//            spawnAppleEnemy()
+//            appleSpawnTimer = 0
+//        }
+//        
+//        updateAppleEnemies(deltaTime: deltaTime)
+//
+        // MARK: - Level Enemy Spawning
+        if currentLevel == 1 {
 
-        if beeSpawnTimer >= beeSpawnInterval {
-            spawnBeeEnemy()
-            beeSpawnTimer = 0
+            appleSpawnTimer += deltaTime
+            landSpawnTimer += deltaTime
+
+            if appleSpawnTimer >= appleSpawnInterval {
+                spawnAppleEnemy()
+                appleSpawnTimer = 0
+            }
+
+            if landSpawnTimer >= landSpawnInterval {
+                spawnLandEnemy()
+                landSpawnTimer = 0
+            }
         }
+        
+        updateAppleEnemies(deltaTime: deltaTime)
 
-        // Update existing bees
-        updateBeeEnemies(deltaTime: CGFloat(deltaTime))
+        if isGameOver { return }
+
+        updateLandEnemies(deltaTime: deltaTime)
+
+        if isGameOver { return }
         
         checkSkullCollisions()
     }
@@ -1734,11 +2236,41 @@ class GameScene: SKScene {
     }
 
     // MARK: - Touch Began
-    
     override func touchesBegan(
         _ touches: Set<UITouch>,
         with event: UIEvent?
     ) {
+        guard !isLevelTransitioning else { return }
+        
+        // MARK: - Pause Controls
+        if currentScreen == .playing && !isGameOver {
+
+            for touch in touches {
+
+                let location = touch.location(in: self)
+                let touchedNodes = nodes(at: location)
+
+                if isGamePaused {
+
+                    if touchedNodes.contains(where: {
+                        $0.name == "resumeButton"
+                    }) {
+                        resumeGame()
+                        return
+                    }
+
+                } else if pauseButton.contains(location) {
+
+                    pauseGame()
+                    return
+                }
+            }
+
+            // Disable gameplay controls while paused
+            if isGamePaused {
+                return
+            }
+        }
 
         if currentScreen == .start {
             for touch in touches {
@@ -1874,6 +2406,7 @@ class GameScene: SKScene {
                         animateButtonPress(startGameButton) {
                             self.childNode(withName: "nameEntryScreen")?.removeFromParent()
                             self.currentScreen = .playing
+                            self.showLevelAnnouncement()
                             self.lastUpdateTime = 0
                         }
                     }
@@ -1912,7 +2445,6 @@ class GameScene: SKScene {
         }
 
         // MARK: - GAME OVER SCREEN
-
         if isGameOver {
             for touch in touches {
                 let location = touch.location(in: self)
@@ -1966,7 +2498,10 @@ class GameScene: SKScene {
         with event: UIEvent?
     ) {
         
-        guard !isGameOver else { return }
+        guard currentScreen == .playing,
+              !isGameOver,
+              !isGamePaused,
+              !isLevelTransitioning else { return }
 
         for touch in touches {
 
