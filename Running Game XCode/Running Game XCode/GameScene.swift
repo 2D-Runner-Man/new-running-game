@@ -1,7 +1,7 @@
 import SpriteKit
 import UIKit
 import AVFoundation
-
+    
 class GameScene: SKScene {
     
     // MARK: - Scrolling Background
@@ -170,6 +170,9 @@ class GameScene: SKScene {
     var isShieldActive = false
     var shieldBarrier: SKShapeNode?
     
+    var shieldSoundPlayer: AVAudioPlayer?
+    
+    
     // MARK: - Playable Characters
     enum PlayableCharacter: String, CaseIterable {
         case redBoy
@@ -245,6 +248,14 @@ class GameScene: SKScene {
     // MARK: - Pause System
     var isGamePaused = false
     var pauseButton = SKShapeNode()
+    
+    // MARK: - Music Toggle
+    var musicButton = SKShapeNode()
+    var musicIcon = SKSpriteNode()
+
+    var isMusicMuted = UserDefaults.standard.bool(
+        forKey: "runningGameMusicMuted"
+    )
 
     // MARK: - Frame Timing
     var lastUpdateTime: TimeInterval = 0
@@ -275,7 +286,6 @@ class GameScene: SKScene {
         guard let musicURL = Bundle.main.url(
             forResource: "backgroundMusic",
             withExtension: "mp3",
-//            subdirectory: "Sounds"
         ) else {
             print("Background music file not found")
             return
@@ -287,7 +297,10 @@ class GameScene: SKScene {
             backgroundMusic?.numberOfLoops = -1
             backgroundMusic?.volume = 0.5
             backgroundMusic?.prepareToPlay()
-            backgroundMusic?.play()
+            
+            if !isMusicMuted {
+                backgroundMusic?.play()
+            }
 
         } catch {
             print("Unable to play background music: \(error)")
@@ -907,11 +920,17 @@ class GameScene: SKScene {
         )
     }
     
-    // MARK: - Celebrate Level Achievement
+    // MARK: - Level Achievement Celebration
     func celebrateLevelAchievement() {
 
         hasCelebratedLevel = true
         isCelebratingLevel = true
+
+        // Play the next-level sound first
+        playNextLevelSound()
+
+        // Get the duration of the sound
+        let soundDuration = nextLevelSoundPlayer?.duration ?? 0
 
         let zoomIn = SKAction.scale(
             to: 1.35,
@@ -933,12 +952,17 @@ class GameScene: SKScene {
 
         scoreLabel.run(
             .sequence([
+
+                // Wait until the sound finishes
+                .wait(forDuration: soundDuration),
+
+                // Zoom in and out three times
                 .repeat(pulse, count: 3),
 
                 .run { [weak self] in
-                    self?.playNextLevelSound()
                     self?.isCelebratingLevel = false
                 }
+
             ]),
             withKey: "levelCelebration"
         )
@@ -967,7 +991,7 @@ class GameScene: SKScene {
                 contentsOf: soundURL
             )
 
-            nextLevelSoundPlayer?.volume = 0.5
+            nextLevelSoundPlayer?.volume = 1.0
             nextLevelSoundPlayer?.prepareToPlay()
             nextLevelSoundPlayer?.play()
 
@@ -1236,6 +1260,7 @@ class GameScene: SKScene {
 
        setupScoreLabel()
        setupPauseButton()
+       setupMusicButton()
         
        // MARK: - Scrolling Mountain Background
        backgroundColor = .black
@@ -1429,13 +1454,48 @@ class GameScene: SKScene {
         resumeButton.addChild(resumeLabel)
         overlay.addChild(resumeButton)
 
+        // Move the Resume button slightly upward
+        resumeButton.position.y = size.height / 2
+
+        // MARK: - Restart Button
+        let restartButton = SKShapeNode(
+            rectOf: CGSize(width: 200, height: 55),
+            cornerRadius: 10
+        )
+
+        restartButton.name = "pauseRestartButton"
+        restartButton.fillColor = .white
+        restartButton.strokeColor = .black
+        restartButton.lineWidth = 3
+
+        restartButton.position = CGPoint(
+            x: size.width / 2,
+            y: size.height / 2 - 80
+        )
+
+        let restartLabel = SKLabelNode(
+            fontNamed: "Arial-BoldMT"
+        )
+
+        restartLabel.text = "RESTART"
+        restartLabel.name = "pauseRestartButton"
+        restartLabel.fontSize = 25
+        restartLabel.fontColor = .black
+        restartLabel.verticalAlignmentMode = .center
+
+        restartButton.addChild(restartLabel)
+        overlay.addChild(restartButton)
+
         addChild(overlay)
     }
+    
+    var isRestarting = false
     
     // MARK: - Resume Game
     func resumeGame() {
 
-        guard isGamePaused else { return }
+        guard isGamePaused,
+              !isRestarting else { return }
 
         childNode(withName: "pauseOverlay")?
             .removeFromParent()
@@ -1465,6 +1525,130 @@ class GameScene: SKScene {
         }
     }
 
+    // MARK: - Setup Music Button
+    func setupMusicButton() {
+
+        musicButton = SKShapeNode(
+            rectOf: CGSize(width: 45, height: 35),
+            cornerRadius: 8
+        )
+
+        musicButton.name = "musicButton"
+
+        musicButton.fillColor =
+            UIColor.black.withAlphaComponent(0.85)
+
+        musicButton.strokeColor = .clear
+
+        musicButton.position = CGPoint(
+            x: size.width - 100,
+            y: size.height - 35
+        )
+
+        musicButton.zPosition = 100
+
+        musicIcon.name = "musicButton"
+        musicIcon.position = .zero
+        musicIcon.zPosition = 1
+
+        musicButton.addChild(musicIcon)
+
+        addChild(musicButton)
+
+        updateMusicIcon()
+    }
+
+    // MARK: - Update Speaker Icon
+    func updateMusicIcon() {
+
+        let symbolName = isMusicMuted
+            ? "speaker.slash.fill"
+            : "speaker.wave.2.fill"
+
+        let configuration = UIImage.SymbolConfiguration(
+            pointSize: 24,
+            weight: .bold
+        )
+
+        guard let symbol = UIImage(
+            systemName: symbolName,
+            withConfiguration: configuration
+        ) else {
+            print("Speaker icon not found")
+            return
+        }
+
+        let whiteSymbol = symbol.withTintColor(
+            .white,
+            renderingMode: .alwaysOriginal
+        )
+
+        // Convert SF Symbol into a rendered image
+        let renderer = UIGraphicsImageRenderer(
+            size: whiteSymbol.size
+        )
+
+        let renderedImage = renderer.image { _ in
+
+            whiteSymbol.draw(
+                in: CGRect(
+                    origin: .zero,
+                    size: whiteSymbol.size
+                )
+            )
+        }
+
+        musicIcon.texture = SKTexture(image: renderedImage)
+
+        musicIcon.size = CGSize(
+            width: 27,
+            height: 27 * renderedImage.size.height /
+                renderedImage.size.width
+        )
+
+        musicIcon.position = .zero
+        musicIcon.zPosition = 1
+        musicIcon.alpha = 1
+        musicIcon.isHidden = false
+        musicIcon.colorBlendFactor = 0
+    }
+
+    // MARK: - Toggle Background Music
+    func toggleMusic() {
+
+        isMusicMuted.toggle()
+
+        UserDefaults.standard.set(
+            isMusicMuted,
+            forKey: "runningGameMusicMuted"
+        )
+
+        if isMusicMuted {
+
+            backgroundMusic?.pause()
+
+        } else if !isGamePaused && !isGameOver {
+
+            backgroundMusic?.play()
+        }
+
+        updateMusicIcon()
+
+        let shrink = SKAction.scale(
+            to: 0.85,
+            duration: 0.08
+        )
+
+        let expand = SKAction.scale(
+            to: 1.0,
+            duration: 0.08
+        )
+
+        musicButton.run(
+            .sequence([shrink, expand]),
+            withKey: "musicButtonPress"
+        )
+    }
     
     // MARK: - Create Pause Button
     func setupPauseButton() {
@@ -1740,6 +1924,7 @@ class GameScene: SKScene {
         case .shield:
 
             activateShield()
+            playShieldGetSound()
         }
     }
     
@@ -1835,6 +2020,34 @@ class GameScene: SKScene {
 
         player.colorBlendFactor = 0
     }
+    
+    // MARK: - Shield Collection Sound
+    func playShieldGetSound() {
+
+        guard let soundURL =
+            Bundle.main.url(
+                forResource: "shieldGet",
+                withExtension: "wav"
+            )
+        else {
+            print("Shield collection sound not found")
+            return
+        }
+
+        do {
+            shieldSoundPlayer = try AVAudioPlayer(
+                contentsOf: soundURL
+            )
+
+            shieldSoundPlayer?.volume = 0.5
+            shieldSoundPlayer?.prepareToPlay()
+            shieldSoundPlayer?.play()
+
+        } catch {
+            print("Unable to play shield sound: \(error)")
+        }
+    }
+    
     // MARK: - Activate Shield
     func activateShield() {
 
@@ -2456,7 +2669,7 @@ class GameScene: SKScene {
         title.fontColor = .black
         title.position = CGPoint(
             x: size.width / 2,
-            y: size.height / 2 + 110
+            y: size.height / 2 + 100
         )
         overlay.addChild(title)
 
@@ -2834,6 +3047,188 @@ class GameScene: SKScene {
             ])
         )
     }
+    
+    // MARK: - Create Gradient Transition
+    func createGradientOverlay() -> SKSpriteNode {
+
+        let fadeWidth: CGFloat = 180
+
+        let textureWidth = size.width + fadeWidth * 2
+
+        let renderer = UIGraphicsImageRenderer(
+            size: CGSize(
+                width: textureWidth,
+                height: 4
+            )
+        )
+
+        let image = renderer.image { context in
+
+            let colors = [
+                UIColor.clear.cgColor,
+                UIColor.black.cgColor,
+                UIColor.black.cgColor,
+                UIColor.clear.cgColor
+            ] as CFArray
+
+            let locations: [CGFloat] = [
+                0,
+                fadeWidth / textureWidth,
+                (fadeWidth + size.width) / textureWidth,
+                1
+            ]
+
+            if let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors,
+                locations: locations
+            ) {
+
+                context.cgContext.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: textureWidth, y: 0),
+                    options: []
+                )
+            }
+        }
+
+        let overlay = SKSpriteNode(
+            texture: SKTexture(image: image)
+        )
+
+        overlay.size = CGSize(
+            width: textureWidth,
+            height: size.height
+        )
+
+        overlay.anchorPoint = CGPoint(
+            x: 0,
+            y: 0.5
+        )
+
+        overlay.zPosition = 2000
+
+        return overlay
+    }
+    
+    // MARK: - Restart From Pause Screen
+    func restartFromPause() {
+
+        guard isGamePaused,
+              !isRestarting,
+              let view = self.view else { return }
+
+        isRestarting = true
+        isLevelTransitioning = true
+
+        movingLeft = false
+        movingRight = false
+        activeTouches.removeAll()
+
+        // Create the gradient overlay
+        let blackOverlay = createGradientOverlay()
+
+        blackOverlay.name = "restartTransition"
+
+        let fadeWidth =
+            (blackOverlay.size.width - size.width) / 2
+
+        // Start completely outside the screen
+        blackOverlay.position = CGPoint(
+            x: -blackOverlay.size.width,
+            y: size.height / 2
+        )
+
+        addChild(blackOverlay)
+
+        // Fade across the screen from left to right
+        let wipeIn = SKAction.moveTo(
+            x: -fadeWidth,
+            duration: 0.85
+        )
+
+        wipeIn.timingMode = .easeInEaseOut
+
+        blackOverlay.run(
+            .sequence([
+                wipeIn,
+
+                .wait(forDuration: 0.25),
+
+                .run { [weak self] in
+
+                    guard let self = self else { return }
+
+                    // Stop the previous game's audio
+                    self.stopBackgroundMusic()
+
+                    self.coinSoundPlayer?.stop()
+                    self.healthSoundPlayer?.stop()
+                    self.shieldSoundPlayer?.stop()
+                    self.nextLevelSoundPlayer?.stop()
+                    self.skullSoundPlayer?.stop()
+
+                    // Create a fresh game
+                    let newScene = GameScene(
+                        size: self.size
+                    )
+
+                    newScene.scaleMode = self.scaleMode
+
+                    newScene.selectedCharacter =
+                        self.selectedCharacter
+
+                    newScene.playerName =
+                        self.playerName
+
+                    newScene.isMusicMuted =
+                        self.isMusicMuted
+
+                    newScene.currentScreen = .playing
+
+                    newScene.isLevelTransitioning = true
+
+                    // Create the reveal gradient
+                    let revealOverlay =
+                        newScene.createGradientOverlay()
+
+                    revealOverlay.position = CGPoint(
+                        x: -fadeWidth,
+                        y: newScene.size.height / 2
+                    )
+
+                    newScene.addChild(revealOverlay)
+
+                    // Present the restarted game
+                    view.presentScene(newScene)
+
+                    // Gradually reveal the new game
+                    let wipeOut = SKAction.moveTo(
+                        x: newScene.size.width,
+                        duration: 0.85
+                    )
+
+                    wipeOut.timingMode = .easeInEaseOut
+
+                    revealOverlay.run(
+                        .sequence([
+                            wipeOut,
+
+                            .run { [weak newScene] in
+
+                                newScene?.lastUpdateTime = 0
+
+                                newScene?.isLevelTransitioning = false
+                            },
+
+                            .removeFromParent()
+                        ])
+                    )
+                }
+            ])
+        )
+    }
 
     func restartGame() {
 
@@ -3128,12 +3523,28 @@ class GameScene: SKScene {
 
                 if isGamePaused {
 
+                    // Resume the game
                     if touchedNodes.contains(where: {
                         $0.name == "resumeButton"
                     }) {
+
                         resumeGame()
                         return
                     }
+
+                    // Restart the game
+                    if touchedNodes.contains(where: {
+                        $0.name == "pauseRestartButton"
+                    }) {
+
+                        restartFromPause()
+                        return
+                    }
+
+                } else if musicButton.contains(location) {
+
+                    toggleMusic()
+                    return
 
                 } else if pauseButton.contains(location) {
 
