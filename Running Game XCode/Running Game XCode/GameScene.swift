@@ -118,6 +118,17 @@ class GameScene: SKScene {
     var activeTouches: [UITouch: String] = [:]
 
     // MARK: - Coins
+    let coinTextures: [SKTexture] = (1...6).map {
+        SKTexture(imageNamed: "Coin\($0)")
+    }
+    
+    let superCoinTextures: [SKTexture] = (1...6).map {
+        GameScene.outlinedCoinTexture(
+            imageNamed: "SuperCoin\($0)",
+            thickness: 2
+        )
+    }
+    
     var coins: [SKSpriteNode] = []
 
     var coinSpawnTimer: TimeInterval = 0
@@ -241,9 +252,10 @@ class GameScene: SKScene {
     var hasCelebratedLevel = false
     var isCelebratingLevel = false
     var nextLevelSoundPlayer: AVAudioPlayer?
-    
+
     // MARK: - Game Over
     var isGameOver = false
+    var gameOverSoundPlayer: AVAudioPlayer?
     
     // MARK: - Pause System
     var isGamePaused = false
@@ -278,6 +290,25 @@ class GameScene: SKScene {
         case playing
         case scoreResults
         case gameOver
+    }
+    
+    // MARK: - Configure Audio Session
+    func configureAudioSession() {
+
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+
+            try audioSession.setCategory(
+                .playback,
+                mode: .default,
+                options: []
+            )
+
+            try audioSession.setActive(true)
+
+        } catch {
+            print("Audio session error: \(error)")
+        }
     }
     
     // MARK: - Play Background Music
@@ -926,11 +957,8 @@ class GameScene: SKScene {
         hasCelebratedLevel = true
         isCelebratingLevel = true
 
-        // Play the next-level sound first
+        // Play sound immediately
         playNextLevelSound()
-
-        // Get the duration of the sound
-        let soundDuration = nextLevelSoundPlayer?.duration ?? 0
 
         let zoomIn = SKAction.scale(
             to: 1.35,
@@ -952,17 +980,11 @@ class GameScene: SKScene {
 
         scoreLabel.run(
             .sequence([
-
-                // Wait until the sound finishes
-                .wait(forDuration: soundDuration),
-
-                // Zoom in and out three times
                 .repeat(pulse, count: 3),
 
                 .run { [weak self] in
                     self?.isCelebratingLevel = false
                 }
-
             ]),
             withKey: "levelCelebration"
         )
@@ -1005,20 +1027,19 @@ class GameScene: SKScene {
 
         guard currentLevel == 1,
               score >= levelTwoRequiredScore,
-              !isGameOver else { return }
+              !isGameOver,
+              !isLevelTransitioning else { return }
 
-        // Celebrate reaching the required score
-        if !hasCelebratedLevel {
-
-            celebrateLevelAchievement()
-            return
-        }
-
-        // Wait for the celebration and landing
-        guard !isCelebratingLevel,
-              !isJumping,
+        // Wait for the player to land
+        guard !isJumping,
               !isHitAnimating else { return }
 
+        // Start the sound and score animation
+        if !hasCelebratedLevel {
+            celebrateLevelAchievement()
+        }
+
+        // Immediately begin the level transition
         currentLevel = 2
 
         transitionToNextLevel()
@@ -1327,8 +1348,8 @@ class GameScene: SKScene {
         // Touch Controls
         leftButton = createButton(
             title: "LEFT",
-            x: 65,
-            width: 100
+            x: 75,
+            width: 115
         )
 
         jumpButton = createButton(
@@ -1336,20 +1357,24 @@ class GameScene: SKScene {
             x: size.width / 2,
             width: 120
         )
-        
-        // Move JUMP button slightly upward
-        jumpButton.position.y += 5
 
         rightButton = createButton(
             title: "RIGHT",
-            x: size.width - 65,
-            width: 100
+            x: size.width - 75,
+            width: 115
         )
+
+        // Align all three buttons vertically
+        jumpButton.position.y += 5
+
+        leftButton.position.y = jumpButton.position.y
+        rightButton.position.y = jumpButton.position.y
         
         if currentScreen == .start {
             showStartScreen()
         }
-
+        
+        configureAudioSession()
         // Start background music as soon as the app opens
         playBackgroundMusic()
     }
@@ -1695,11 +1720,13 @@ class GameScene: SKScene {
         width: CGFloat
     ) -> SKShapeNode {
 
+        let buttonHeight: CGFloat = title == "JUMP" ? 55 : 60
+
         let button = SKShapeNode(
-            rectOf: CGSize(width: width, height: 55),
+            rectOf: CGSize(width: width, height: buttonHeight),
             cornerRadius: 10
         )
-
+        
         button.position = CGPoint(x: x, y: 30)
         button.fillColor = .black.withAlphaComponent(0.65)
         button.strokeColor = .white
@@ -1765,13 +1792,13 @@ class GameScene: SKScene {
 
         powerUp.zPosition = 6
 
-        // Floating animation
+        // MARK: - Slow Floating Animation
         let floatUp = SKAction.moveBy(
-            x: 0, y: 8, duration: 0.5
+            x: 0, y: 8, duration: 1.5
         )
 
         let floatDown = SKAction.moveBy(
-            x: 0, y: -8, duration: 0.5
+            x: 0, y: -8, duration: 1.5
         )
 
         floatUp.timingMode = .easeInEaseOut
@@ -1780,17 +1807,8 @@ class GameScene: SKScene {
         powerUp.run(
             .repeatForever(
                 .sequence([floatUp, floatDown])
-            )
-        )
-
-        // Pulsing animation
-        powerUp.run(
-            .repeatForever(
-                .sequence([
-                    .scale(to: 1.1, duration: 0.5),
-                    .scale(to: 1.0, duration: 0.5)
-                ])
-            )
+            ),
+            withKey: "floatingAnimation"
         )
 
         addChild(powerUp)
@@ -2156,10 +2174,56 @@ class GameScene: SKScene {
             }
         }
     }
+    
+    static func outlinedCoinTexture(
+        imageNamed: String,
+        thickness: CGFloat = 2
+    ) -> SKTexture {
+
+        guard let image = UIImage(named: imageNamed) else {
+            return SKTexture(imageNamed: imageNamed)
+        }
+
+        let padding = thickness * 2
+
+        let canvasSize = CGSize(
+            width: image.size.width + padding,
+            height: image.size.height + padding
+        )
+
+        let renderer = UIGraphicsImageRenderer(size: canvasSize)
+
+        let outlinedImage = renderer.image { _ in
+
+            let blackImage = image.withTintColor(
+                .black,
+                renderingMode: .alwaysOriginal
+            )
+
+            // Draw the black outline around the image
+            for degree in stride(from: 0, to: 360, by: 15) {
+
+                let angle = CGFloat(degree) * .pi / 180
+
+                let x = thickness + cos(angle) * thickness
+                let y = thickness + sin(angle) * thickness
+
+                blackImage.draw(at: CGPoint(x: x, y: y))
+            }
+
+            // Draw the original coin over the outline
+            image.draw(at: CGPoint(
+                x: thickness,
+                y: thickness
+            ))
+        }
+
+        return SKTexture(image: outlinedImage)
+    }
 
     func spawnCoin() {
 
-        let coin = SKSpriteNode(imageNamed: "coin")
+        let coin = SKSpriteNode(texture: coinTextures[0])
 
         coin.size = coinSize
         coin.name = "coin"
@@ -2173,13 +2237,26 @@ class GameScene: SKScene {
             y: CGFloat.random(in: coinMinimumY...coinMaximumY)
         )
 
+        // Spinning coin animation
+        let spinAnimation = SKAction.animate(
+            with: coinTextures,
+            timePerFrame: 0.10,
+            resize: false,
+            restore: false
+        )
+
+        coin.run(
+            .repeatForever(spinAnimation),
+            withKey: "coinSpin"
+        )
+
         addChild(coin)
         coins.append(coin)
     }
     
     func spawnSuperCoin() {
 
-        let superCoin = SKSpriteNode(imageNamed: "superCoin")
+        let superCoin = SKSpriteNode(texture: superCoinTextures[0])
 
         superCoin.size = superCoinSize
         superCoin.name = "superCoin"
@@ -2201,6 +2278,19 @@ class GameScene: SKScene {
         if overlapsRegularCoin {
             return
         }
+        
+        // MARK: - Super Coin Shining Animation
+        let shineAnimation = SKAction.animate(
+            with: superCoinTextures,
+            timePerFrame: 0.12,
+            resize: false,
+            restore: false
+        )
+
+        superCoin.run(
+            .repeatForever(shineAnimation),
+            withKey: "superCoinShine"
+        )
 
         addChild(superCoin)
         superCoins.append(superCoin)
@@ -2669,7 +2759,7 @@ class GameScene: SKScene {
         title.fontColor = .black
         title.position = CGPoint(
             x: size.width / 2,
-            y: size.height / 2 + 100
+            y: size.height / 2 + 130
         )
         overlay.addChild(title)
 
@@ -2736,7 +2826,7 @@ class GameScene: SKScene {
 
             newHighScoreLabel.position = CGPoint(
                 x: size.width / 2,
-                y: size.height / 2 + 50
+                y: size.height / 2 + 60
             )
 
             newHighScoreLabel.zPosition = 10
@@ -2777,7 +2867,7 @@ class GameScene: SKScene {
             leftTrophy.size = CGSize(width: 40, height: 40)
             rightTrophy.size = CGSize(width: 40, height: 40)
 
-            let trophySpacing: CGFloat = 30
+            let trophySpacing: CGFloat = 45
             let textWidth = newHighScoreLabel.frame.width
 
             leftTrophy.position = CGPoint(
@@ -2799,7 +2889,196 @@ class GameScene: SKScene {
         // Add the Results Screen to the scene
             addChild(overlay)
     }
+    
+    // MARK: - Crying Game Over Animation
+    func animateGameOverTitle(_ title: SKLabelNode) {
 
+        let finalY = title.position.y
+        let originalRotation = title.zRotation
+
+        // Start above the screen and completely straight
+        title.position.y = size.height + 100
+        title.zRotation = 0
+
+        // Drop down
+        let drop = SKAction.moveTo(
+            y: finalY - 8,
+            duration: 0.65
+        )
+
+        drop.timingMode = .easeIn
+
+        // Bounce
+        let bounce = SKAction.moveTo(
+            y: finalY + 10,
+            duration: 0.15
+        )
+
+        bounce.timingMode = .easeOut
+
+        let settle = SKAction.moveTo(
+            y: finalY,
+            duration: 0.15
+        )
+
+        settle.timingMode = .easeInEaseOut
+
+        // Slowly tilt into the sad expression
+        let sadTilt = SKAction.rotate(
+            toAngle: originalRotation,
+            duration: 0.6
+        )
+
+        sadTilt.timingMode = .easeInEaseOut
+
+        // Sad shaking animation
+        let shake = SKAction.sequence([
+            .rotate(
+                toAngle: originalRotation - 0.025,
+                duration: 0.12
+            ),
+
+            .rotate(
+                toAngle: originalRotation + 0.025,
+                duration: 0.12
+            ),
+
+            .rotate(
+                toAngle: originalRotation,
+                duration: 0.12
+            ),
+
+            .wait(forDuration: 0.2)
+        ])
+
+        title.run(
+            .sequence([
+                drop,
+                bounce,
+                settle,
+                .wait(forDuration: 0.3),
+                sadTilt,
+                .repeatForever(shake)
+            ]),
+            withKey: "cryingTitle"
+        )
+
+        // Start crying after the words tilt
+        title.run(
+            .sequence([
+                .wait(forDuration: 1.85),
+
+                .repeatForever(
+                    .sequence([
+                        .run { [weak self, weak title] in
+
+                            guard let title = title else {
+                                return
+                            }
+
+                            self?.spawnGameOverTears(from: title)
+                        },
+
+                        .wait(forDuration: 0.45)
+                    ])
+                )
+            ]),
+            withKey: "cryingTears"
+        )
+    }
+    
+    // MARK: - Game Over Tears
+    func spawnGameOverTears(from title: SKLabelNode) {
+
+        for direction: CGFloat in [-1, 1] {
+
+            let path = UIBezierPath()
+
+            path.move(to: CGPoint(x: 0, y: 12))
+
+            path.addQuadCurve(
+                to: CGPoint(x: 0, y: -8),
+                controlPoint: CGPoint(x: -16, y: -8)
+            )
+
+            path.addQuadCurve(
+                to: CGPoint(x: 0, y: 12),
+                controlPoint: CGPoint(x: 16, y: -8)
+            )
+
+            path.close()
+
+            let tear = SKShapeNode(path: path.cgPath)
+
+            tear.fillColor = UIColor(
+                red: 0.35,
+                green: 0.75,
+                blue: 1.0,
+                alpha: 1.0
+            )
+
+            tear.strokeColor = .white
+            tear.lineWidth = 1
+            tear.zPosition = 2
+
+            tear.position = CGPoint(
+                x: direction * title.frame.width * 0.25,
+                y: -40
+            )
+
+            title.addChild(tear)
+
+            // Tears fall downward and outward
+            let fall = SKAction.moveBy(
+                x: direction * 35,
+                y: -100,
+                duration: 0.9
+            )
+
+            fall.timingMode = .easeIn
+
+            let fade = SKAction.fadeOut(
+                withDuration: 0.9
+            )
+
+            tear.run(
+                .sequence([
+                    .group([fall, fade]),
+                    .removeFromParent()
+                ])
+            )
+        }
+    }
+    
+    // MARK: - Game Over Sound
+    func playGameOverSound() {
+
+        guard let soundURL =
+            Bundle.main.url(
+                forResource: "gameOver",
+                withExtension: "wav"
+            )
+        else {
+            print("Game Over sound not found")
+            return
+        }
+
+        do {
+            gameOverSoundPlayer = try AVAudioPlayer(
+                contentsOf: soundURL
+            )
+
+            gameOverSoundPlayer?.volume = 0.5
+            gameOverSoundPlayer?.numberOfLoops = 0
+            gameOverSoundPlayer?.prepareToPlay()
+            gameOverSoundPlayer?.play()
+
+        } catch {
+            print("Unable to play Game Over sound: \(error)")
+        }
+    }
+
+    // MARK: - Game Over Screen
     func showGameOverScreen() {
 
         guard childNode(withName: "gameOverOverlay") == nil else {
@@ -2808,66 +3087,159 @@ class GameScene: SKScene {
 
         currentScreen = .gameOver
 
+        playGameOverSound()
+
         let overlay = SKNode()
         overlay.name = "gameOverOverlay"
         overlay.zPosition = 200
 
-        // Original Game Over image
-        let gameOverImage = SKSpriteNode(
-            imageNamed: "gameOverScreen"
+        // MARK: - Game Over Background
+        let background = SKSpriteNode(
+            color: .black,
+            size: size
         )
-        gameOverImage.position = CGPoint(
-            x: size.width / 2,
-            y: size.height / 2 + 20
-        )
-        gameOverImage.zPosition = 2
-        overlay.addChild(gameOverImage)
 
-        // Damage message
-        let message = SKLabelNode(fontNamed: "Arial-BoldMT")
+        background.position = CGPoint(
+            x: size.width / 2,
+            y: size.height / 2
+        )
+
+        background.zPosition = 1
+
+        overlay.addChild(background)
+
+        // MARK: - Left Eye
+        let leftEye = SKLabelNode(
+            fontNamed: "LuckiestGuy-Regular"
+        )
+
+        leftEye.text = "GAME"
+        leftEye.fontSize = 90
+        leftEye.fontColor = .white
+        leftEye.verticalAlignmentMode = .center
+
+        leftEye.position = CGPoint(
+            x: size.width / 2 - 150,
+            y: size.height / 2 + 100
+        )
+
+        leftEye.zRotation = 0.20
+        leftEye.zPosition = 2
+
+        overlay.addChild(leftEye)
+
+        // MARK: - Right Eye
+        let rightEye = SKLabelNode(
+            fontNamed: "LuckiestGuy-Regular"
+        )
+
+        rightEye.text = "OVER"
+        rightEye.fontSize = 90
+        rightEye.fontColor = .white
+        rightEye.verticalAlignmentMode = .center
+
+        rightEye.position = CGPoint(
+            x: size.width / 2 + 150,
+            y: size.height / 2 + 100
+        )
+
+        rightEye.zRotation = -0.20
+        rightEye.zPosition = 2
+
+        overlay.addChild(rightEye)
+
+        // Animate both eyes
+        animateGameOverTitle(leftEye)
+        animateGameOverTitle(rightEye)
+
+        // MARK: - Damage Message
+        let message = SKLabelNode(
+            fontNamed: "Arial-BoldMT"
+        )
+
         message.text = "You got hit too many times"
         message.fontSize = 35
         message.fontColor = .white
+
         message.position = CGPoint(
             x: size.width / 2,
             y: size.height / 2 - 30
         )
-        message.zPosition = 3
+
+        message.zPosition = 5
+        message.alpha = 0
+
         overlay.addChild(message)
 
-        // Continue button
+        // Animate the damage message
+        message.position.y += 15
+
+        message.run(
+            .sequence([
+                .wait(forDuration: 0.95),
+
+                .group([
+                    .fadeIn(withDuration: 0.5),
+
+                    .moveBy(
+                        x: 0,
+                        y: -15,
+                        duration: 0.5
+                    )
+                ])
+            ])
+        )
+
+        // MARK: - Continue Button
         let continueButton = SKShapeNode(
             rectOf: CGSize(width: 180, height: 55),
             cornerRadius: 10
         )
 
         continueButton.name = "gameOverContinueButton"
+
         continueButton.fillColor = UIColor(
             red: 67 / 255,
             green: 127 / 255,
             blue: 181 / 255,
             alpha: 1
         )
+
         continueButton.strokeColor = .white
         continueButton.lineWidth = 3
+
         continueButton.position = CGPoint(
             x: size.width / 2,
             y: size.height / 2 - 110
         )
-        continueButton.zPosition = 4
+
+        continueButton.zPosition = 6
 
         let continueLabel = SKLabelNode(
             fontNamed: "Arial-BoldMT"
         )
+
         continueLabel.text = "CONTINUE"
         continueLabel.name = "gameOverContinueButton"
         continueLabel.fontSize = 25
         continueLabel.fontColor = .white
         continueLabel.verticalAlignmentMode = .center
+        continueLabel.zPosition = 1
 
         continueButton.addChild(continueLabel)
         overlay.addChild(continueButton)
 
+        // Fade in the Continue button
+        continueButton.alpha = 0
+
+        continueButton.run(
+            .sequence([
+                .wait(forDuration: 1.4),
+                .fadeIn(withDuration: 0.4)
+            ])
+        )
+
+        // Display the entire Game Over screen
         addChild(overlay)
     }
     
