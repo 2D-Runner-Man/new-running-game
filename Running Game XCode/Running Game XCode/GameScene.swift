@@ -116,20 +116,53 @@ class GameScene: SKScene {
 
     // Track multiple fingers independently
     var activeTouches: [UITouch: String] = [:]
+    
+    // MARK: - Preload Game Textures
+    func preloadGameTextures(
+        completion: @escaping () -> Void
+    ) {
+
+        var textures: [SKTexture] = []
+
+        textures.append(contentsOf: coinTextures)
+        textures.append(contentsOf: superCoinTextures)
+        textures.append(contentsOf: flappyBirdTextures)
+        textures.append(contentsOf: grumpyTextures)
+
+        textures.append(SKTexture(imageNamed: "bee1"))
+        textures.append(SKTexture(imageNamed: "bee2"))
+
+        textures.append(SKTexture(imageNamed: "grassBackground"))
+        textures.append(SKTexture(imageNamed: "mountainBackground"))
+        textures.append(SKTexture(imageNamed: "desertBackground"))
+
+        SKTexture.preload(textures) {
+            DispatchQueue.main.async {
+                completion()
+            }
+        }
+    }
 
     // MARK: - Coins
     let coinTextures: [SKTexture] = (1...6).map {
         SKTexture(imageNamed: "Coin\($0)")
     }
     
-    let superCoinTextures: [SKTexture] = (1...6).map {
+    lazy var superCoinTextures: [SKTexture] = (1...6).map {
         GameScene.outlinedCoinTexture(
             imageNamed: "SuperCoin\($0)",
-            thickness: 2
+            thickness: 4
         )
     }
     
     var coins: [SKSpriteNode] = []
+    
+    let coinsPerGroup = 3
+    let coinSpacing: CGFloat = 45
+    let coinSafetyGap: CGFloat = 25
+    
+    // MARK: - Coin Sound
+    var coinSoundPlayer: AVAudioPlayer?
 
     var coinSpawnTimer: TimeInterval = 0
     let coinSpawnInterval: TimeInterval = 3.0
@@ -141,7 +174,7 @@ class GameScene: SKScene {
     var superCoins: [SKSpriteNode] = []
 
     var superCoinSpawnTimer: TimeInterval = 0
-    let superCoinSpawnInterval: TimeInterval = 1.5
+    let superCoinSpawnInterval: TimeInterval = 6.0
 
     let superCoinSpeed: CGFloat = 180
     let superCoinSize = CGSize(width: 40, height: 40)
@@ -164,17 +197,49 @@ class GameScene: SKScene {
 
     let powerUpSpeed: CGFloat = 180
     let powerUpSize = CGSize(width: 40, height: 40)
+    
+    let powerUpSafetyGap: CGFloat = 25
 
     // Fist Power-Up
     var isFistActive = false
     var fistTimeRemaining: TimeInterval = 0
-    let fistDuration: TimeInterval = 10
+    let fistDuration: TimeInterval = 15
     
     var fistAura: SKShapeNode?
     var isFistFlashing = false
 
     let fistWarningDuration: TimeInterval = 3
+    
+    var fistSoundPlayer: AVAudioPlayer?
+    
+    lazy var fistYellowShader = SKShader(source: """
+        void main() {
 
+            vec4 pixel = texture2D(u_texture, v_tex_coord);
+
+            float brightness = max(
+                pixel.r,
+                max(pixel.g, pixel.b)
+            );
+
+            float yellowMask = step(
+                0.15 * pixel.a,
+                brightness
+            );
+
+            vec3 finalColor = vec3(
+                yellowMask,
+                yellowMask,
+                0.0
+            );
+
+            gl_FragColor = vec4(
+                finalColor * pixel.a,
+                pixel.a
+            );
+        }
+    """)
+    
     var healthSoundPlayer: AVAudioPlayer?
 
     // Shield Power-Up
@@ -196,7 +261,8 @@ class GameScene: SKScene {
     // MARK: - Level System
     var currentLevel = 1
 
-    let levelTwoRequiredScore = 15000
+    let levelTwoRequiredScore = 20000
+    let levelThreeRequiredScore = 50000
     
     // MARK: - Skull-Biting Enemies
     var skullEnemies: [SKSpriteNode] = []
@@ -211,12 +277,6 @@ class GameScene: SKScene {
     var skullSoundPlayer: AVAudioPlayer?
     
     var isLevelTransitioning = false
-    
-    // MARK: - Bee Enemies
-    var beeEnemies: [SKSpriteNode] = []
-    var beeSpawnTimer: TimeInterval = 0
-    let beeSpawnInterval: TimeInterval = 5
-    let beeSpeed: CGFloat = 250
     
     // MARK: - Apple Monster Enemies
     var appleEnemies: [SKSpriteNode] = []
@@ -237,6 +297,46 @@ class GameScene: SKScene {
     var landSpawnInterval: TimeInterval = Double.random(in: 6.0...10.0)
 
     let landSize = CGSize(width: 45, height: 45)
+    
+    // MARK: - Grumpy Monster Enemies
+    var grumpyEnemies: [SKSpriteNode] = []
+
+    var grumpySpawnTimer: TimeInterval = 0
+    let grumpySpawnInterval: TimeInterval = 8.0
+
+    let grumpySpeed: CGFloat = 150
+    let grumpyFallSpeed: CGFloat = 450
+
+    let grumpySize = CGSize(width: 65, height: 60)
+
+    lazy var grumpyTextures: [SKTexture] = (1...8).map {
+        SKTexture(imageNamed: "Grumpy\($0)")
+    }
+    
+    let grumpyWarningDuration: TimeInterval = 1.0
+    let grumpyEnemySafetyGap: CGFloat = 25
+
+    var grumpyWarning: SKNode?
+    
+    // MARK: - Bee Enemies
+    var beeEnemies: [SKSpriteNode] = []
+    var beeSpawnTimer: TimeInterval = 0
+    let beeSpawnInterval: TimeInterval = 5
+    let beeSpeed: CGFloat = 250
+    
+    // MARK: - Flappy Bird Enemies
+    var flappyBirdEnemies: [SKSpriteNode] = []
+
+    var flappyBirdSpawnTimer: TimeInterval = 0
+    let flappyBirdSpawnInterval: TimeInterval = 7.0
+
+    let flappyBirdSpeed: CGFloat = 200
+
+    let flappyBirdSize = CGSize(width: 75, height: 60)
+
+    lazy var flappyBirdTextures: [SKTexture] = (1...4).map {
+        SKTexture(imageNamed: "flappyBird\($0)")
+    }
     
     // MARK: - Scoring
     var score = 0
@@ -277,9 +377,6 @@ class GameScene: SKScene {
     
     var currentScreen: GameScreen = .start
     var playerName = ""
-    
-    // MARK: - Coin Sound
-    var coinSoundPlayer: AVAudioPlayer?
     
     // MARK: All Screens
     enum GameScreen {
@@ -377,6 +474,7 @@ class GameScene: SKScene {
         playButton.fillColor = .white
         playButton.strokeColor = .black
         playButton.lineWidth = 3
+        playButton.zPosition = 2
         playButton.position = CGPoint(
             // Old Title Screen
             // x: size.width / 2 + 100,  // Move right
@@ -765,25 +863,30 @@ class GameScene: SKScene {
     }
     
     // MARK: - Clear Level Enemies
+    // MARK: - Clear Level Enemies
     func clearLevelEnemies() {
 
-        // Remove apple monsters
         for apple in appleEnemies {
             apple.removeFromParent()
         }
 
-        // Remove land monsters
         for monster in landEnemies {
             monster.removeFromParent()
+        }
+
+        for grumpy in grumpyEnemies {
+            grumpy.removeFromParent()
         }
 
         // Clear enemy arrays
         appleEnemies.removeAll()
         landEnemies.removeAll()
+        grumpyEnemies.removeAll()
 
         // Reset spawn timers
         appleSpawnTimer = 0
         landSpawnTimer = 0
+        grumpySpawnTimer = 0
     }
     
     // MARK: - Smooth Level Transition
@@ -815,8 +918,10 @@ class GameScene: SKScene {
         let disappearingNodes =
             appleEnemies +
             landEnemies +
+            grumpyEnemies +
             skullEnemies +
             beeEnemies +
+            flappyBirdEnemies +
             coins +
             superCoins +
             powerUps
@@ -832,8 +937,10 @@ class GameScene: SKScene {
 
         appleEnemies.removeAll()
         landEnemies.removeAll()
+        grumpyEnemies.removeAll()
         skullEnemies.removeAll()
         beeEnemies.removeAll()
+        flappyBirdEnemies.removeAll()
         coins.removeAll()
         superCoins.removeAll()
         powerUps.removeAll()
@@ -845,13 +952,28 @@ class GameScene: SKScene {
             withKey: "transitionRunning"
         )
 
+        // Select the next level's background
+        let nextBackgroundName: String
+
+        switch currentLevel {
+
+        case 2:
+            nextBackgroundName = "mountainBackground"
+
+        case 3:
+            nextBackgroundName = "pyramidBackground"
+
+        default:
+            nextBackgroundName = "grassBackground"
+        }
+
         // Create the next level's background
         let nextBackground1 = SKSpriteNode(
-            imageNamed: "mountainBackground"
+            imageNamed: nextBackgroundName
         )
 
         let nextBackground2 = SKSpriteNode(
-            imageNamed: "mountainBackground"
+            imageNamed: nextBackgroundName
         )
 
         nextBackground1.size = background1.size
@@ -927,7 +1049,7 @@ class GameScene: SKScene {
                     guard let self = self else { return }
 
                     self.changeLevelBackground(
-                        imageName: "mountainBackground"
+                        imageName: nextBackgroundName
                     )
 
                     nextBackground1.removeFromParent()
@@ -935,10 +1057,12 @@ class GameScene: SKScene {
 
                     self.appleSpawnTimer = 0
                     self.landSpawnTimer = 0
+                    self.grumpySpawnTimer = 0
                     self.coinSpawnTimer = 0
                     self.superCoinSpawnTimer = 0
                     self.skullSpawnTimer = 0
                     self.beeSpawnTimer = 0
+                    self.flappyBirdSpawnTimer = 0
 
                     self.movingLeft = false
                     self.movingRight = false
@@ -1025,26 +1149,49 @@ class GameScene: SKScene {
     // MARK: - Check Level Progression
     func checkLevelProgression() {
 
-        guard currentLevel == 1,
-              score >= levelTwoRequiredScore,
-              !isGameOver,
+        guard !isGameOver,
               !isLevelTransitioning else { return }
 
         // Wait for the player to land
         guard !isJumping,
               !isHitAnimating else { return }
 
-        // Start the sound and score animation
-        if !hasCelebratedLevel {
-            celebrateLevelAchievement()
+        switch currentLevel {
+
+        case 1:
+
+            guard score >= levelTwoRequiredScore else {
+                return
+            }
+
+            currentLevel = 2
+
+        case 2:
+
+            guard score >= levelThreeRequiredScore else {
+                return
+            }
+
+            currentLevel = 3
+            
+        case 3:
+
+            // Level 3 enemies will be added here
+            break
+
+        default:
+            return
         }
 
-        // Immediately begin the level transition
-        currentLevel = 2
+        // Celebrate every new level
+        hasCelebratedLevel = false
 
+        celebrateLevelAchievement()
+
+        // Begin the level transition
         transitionToNextLevel()
     }
-
+    
     func loadSkullAnimations() {
 
         skullTextures = (1...11).map {
@@ -1769,6 +1916,153 @@ class GameScene: SKScene {
         }
     }
     
+    // MARK: - Glowing Power-Up Box
+    func addPowerUpBox(
+        to powerUp: SKSpriteNode,
+        type: PowerUpType
+    ) {
+
+        let boxSize = CGSize(
+            width: 59,
+            height: 59
+        )
+
+        // Glow color for each power-up
+        let glowColor: UIColor
+
+        switch type {
+        case .health:
+            glowColor = .systemPink
+
+        case .shield:
+            glowColor = .cyan
+
+        case .fist:
+            glowColor = .yellow
+        }
+        
+        // MARK: - Zigzag Background
+
+        let scribblePath = UIBezierPath()
+
+        let scribbleLineWidth: CGFloat = 3.5
+        let scribblePadding: CGFloat = 2.5
+
+        let halfWidth = (boxSize.width
+            - scribbleLineWidth) / 2 - scribblePadding
+
+        let halfHeight = (boxSize.height
+            - scribbleLineWidth) / 2 - scribblePadding
+
+        // First half of the continuous zigzag
+        let firstHalf: [CGPoint] = [
+            CGPoint(x: -0.96, y:  0.76),
+            CGPoint(x: -0.65, y:  0.96),
+            CGPoint(x: -0.86, y:  0.59),
+            CGPoint(x: -0.28, y:  0.96),
+            CGPoint(x: -0.96, y:  0.22),
+            CGPoint(x:  0.10, y:  0.96),
+            CGPoint(x: -0.96, y: -0.12),
+            CGPoint(x:  0.48, y:  0.96),
+            CGPoint(x: -0.96, y: -0.48),
+            CGPoint(x:  0.86, y:  0.86)
+        ]
+
+        // Mirror the first half for perfect symmetry
+        let secondHalf = firstHalf.reversed().map {
+            CGPoint(x: -$0.x, y: -$0.y)
+        }
+
+        let points = firstHalf + secondHalf
+
+        for (index, point) in points.enumerated() {
+
+            let fittedPoint = CGPoint(
+                x: point.x * halfWidth,
+                y: point.y * halfHeight
+            )
+
+            if index == 0 {
+                scribblePath.move(to: fittedPoint)
+            } else {
+                scribblePath.addLine(to: fittedPoint)
+            }
+        }
+
+        let scribble = SKShapeNode(
+            path: scribblePath.cgPath
+        )
+
+        scribble.name = "powerUpScribble"
+        scribble.strokeColor = .black
+        scribble.fillColor = .clear
+        scribble.lineWidth = scribbleLineWidth
+        scribble.lineCap = .round
+        scribble.lineJoin = .round
+        scribble.glowWidth = 0
+        scribble.alpha = 0.9
+        scribble.position = .zero
+        scribble.zPosition = -3
+
+        powerUp.addChild(scribble)
+
+        // Colored glowing outline
+        let glow = SKShapeNode(
+            rectOf: boxSize,
+            cornerRadius: 6
+        )
+
+        glow.fillColor = .clear
+        glow.strokeColor = glowColor
+        glow.lineWidth = 4
+        glow.glowWidth = 10
+        glow.zPosition = -2
+        glow.position = .zero
+
+        powerUp.addChild(glow)
+
+        // Transparent black box
+        let borderSize = CGSize(
+            width: boxSize.width + 9,
+            height: boxSize.height + 9
+        )
+
+        let border = SKShapeNode(
+            rectOf: borderSize,
+            cornerRadius: 12
+        )
+
+        border.fillColor = .clear
+        border.strokeColor = .black
+        border.lineWidth = 0.5
+        border.alpha = 1.0
+        border.zPosition = -1
+        border.position = .zero
+
+        powerUp.addChild(border)
+
+        // Slowly pulsating glow
+        let glowDim = SKAction.fadeAlpha(
+            to: 0.35,
+            duration: 0.7
+        )
+
+        let glowBright = SKAction.fadeAlpha(
+            to: 1.0,
+            duration: 0.7
+        )
+
+        glowDim.timingMode = .easeInEaseOut
+        glowBright.timingMode = .easeInEaseOut
+
+        glow.run(
+            .repeatForever(
+                .sequence([glowDim, glowBright])
+            ),
+            withKey: "powerUpGlow"
+        )
+    }
+    
     // MARK: - Spawn Power-Up
     func spawnPowerUp() {
 
@@ -1785,12 +2079,43 @@ class GameScene: SKScene {
             powerUp.size = powerUpSize
         }
 
-        powerUp.position = CGPoint(
-            x: size.width + 50,
-            y: CGFloat.random(in: 180...350)
-        )
+        var validPosition: CGPoint?
+
+        for _ in 0..<30 {
+
+            let position = CGPoint(
+                x: size.width + 50,
+                y: CGFloat.random(in: 180...350)
+            )
+
+            let spawnFrame = CGRect(
+                x: position.x - powerUp.size.width / 2,
+                y: position.y - powerUp.size.height / 2,
+                width: powerUp.size.width,
+                height: powerUp.size.height
+            )
+
+            let safeArea = spawnFrame.insetBy(
+                dx: -powerUpSafetyGap,
+                dy: -powerUpSafetyGap
+            )
+
+            let overlapsCoin = (coins + superCoins).contains {
+                safeArea.intersects($0.frame)
+            }
+
+            if !overlapsCoin {
+                validPosition = position
+                break
+            }
+        }
+
+        guard let position = validPosition else { return }
+
+        powerUp.position = position
 
         powerUp.zPosition = 6
+        addPowerUpBox(to: powerUp, type: type)
 
         // MARK: - Slow Floating Animation
         let floatUp = SKAction.moveBy(
@@ -1818,58 +2143,76 @@ class GameScene: SKScene {
     // MARK: - Heart Collection Effect
     func showHealthRechargeEffect() {
 
-        for index in 0..<3 {
+        for index in 0..<36 {
 
-            let ring = SKShapeNode(
-                ellipseOf: CGSize(width: 65, height: 100)
+            // Random line dimensions
+            let lineHeight = CGFloat.random(in: 8...28)
+            let lineWidth = CGFloat.random(in: 1...2.5)
+
+            let path = UIBezierPath()
+
+            path.move(to: .zero)
+
+            path.addLine(to: CGPoint(
+                x: 0,
+                y: lineHeight
+            ))
+
+            let energyLine = SKShapeNode(path: path.cgPath)
+
+            // Mix green and white energy lines
+            energyLine.strokeColor = index % 3 == 0
+                ? .white
+                : UIColor(
+                    red: 1.0,
+                    green: 0.3,
+                    blue: 0.7,
+                    alpha: 1.0
+                )
+
+            energyLine.lineWidth = lineWidth
+            energyLine.glowWidth = 3
+            energyLine.lineCap = .round
+            energyLine.zPosition = 3
+            energyLine.alpha = 0
+
+            // Random starting positions around the player
+            energyLine.position = CGPoint(
+                x: CGFloat.random(in: -40...40),
+                y: CGFloat.random(in: -60...10)
             )
 
-            ring.strokeColor = UIColor(
-                red: 1.0,
-                green: 0.35,
-                blue: 0.65,
-                alpha: 1.0
+            player.addChild(energyLine)
+
+            // Random upward movement
+            let duration = Double.random(in: 0.45...0.85)
+
+            let rise = SKAction.moveBy(
+                x: 0,
+                y: CGFloat.random(in: 80...140),
+                duration: duration
             )
 
-            ring.fillColor = .clear
-            ring.lineWidth = 4
-            ring.glowWidth = 8
+            rise.timingMode = .easeOut
 
-            ring.position = .zero
-            ring.zPosition = 3
-
-            ring.setScale(0.6)
-            ring.alpha = 0
-
-            player.addChild(ring)
+            // Gradually disappear while rising
+            let fadeOut = SKAction.fadeOut(
+                withDuration: duration
+            )
 
             let delay = SKAction.wait(
-                forDuration: Double(index) * 0.15
+                forDuration: Double.random(in: 0...0.4)
             )
 
-            let appear = SKAction.fadeIn(
-                withDuration: 0.05
-            )
-
-            let expand = SKAction.scale(
-                to: 1.8,
-                duration: 0.65
-            )
-
-            let fade = SKAction.fadeOut(
-                withDuration: 0.65
-            )
-
-            expand.timingMode = .easeOut
-
-            ring.run(
-                .sequence([
-                    delay,
-                    appear,
-                    .group([expand, fade]),
-                    .removeFromParent()
-                ])
-            )
+            energyLine.run(.sequence([
+                delay,
+                .fadeIn(withDuration: 0.05),
+                .group([
+                    rise,
+                    fadeOut
+                ]),
+                .removeFromParent()
+            ]))
         }
     }
     
@@ -1878,13 +2221,8 @@ class GameScene: SKScene {
 
         guard let soundURL =
             Bundle.main.url(
-                forResource: "healthRecharge",
+                forResource: "healthGet",
                 withExtension: "wav"
-            ) ??
-            Bundle.main.url(
-                forResource: "healthRecharge",
-                withExtension: "wav",
-                subdirectory: "Sounds"
             )
         else {
             print("Health recharge sound not found")
@@ -1918,6 +2256,7 @@ class GameScene: SKScene {
             fistTimeRemaining = fistDuration
 
             activateFistAura()
+            playFistGetSound()
 
         case .health:
 
@@ -1946,47 +2285,49 @@ class GameScene: SKScene {
         }
     }
     
+    // MARK: - Iron Fist Collection Sound
+    func playFistGetSound() {
+
+        guard let soundURL =
+            Bundle.main.url(
+                forResource: "fistGet",
+                withExtension: "mp3"
+            )
+        else {
+            print("Iron Fist sound not found")
+            return
+        }
+
+        do {
+            fistSoundPlayer = try AVAudioPlayer(
+                contentsOf: soundURL
+            )
+
+            fistSoundPlayer?.volume = 0.5
+            fistSoundPlayer?.numberOfLoops = 0
+            fistSoundPlayer?.prepareToPlay()
+            fistSoundPlayer?.play()
+
+        } catch {
+            print("Unable to play Iron Fist sound: \(error)")
+        }
+    }
+    
     // MARK: - Activate Fist Aura
     func activateFistAura() {
-        
+
         player.removeAction(forKey: "fistPlayerFlash")
 
+        fistAura?.removeAllActions()
         fistAura?.removeFromParent()
+        fistAura = nil
 
         isFistFlashing = false
 
-        let aura = SKShapeNode(
-            ellipseOf: CGSize(
-                width: player.size.width + 25,
-                height: player.size.height + 20
-            )
-        )
+        player.colorBlendFactor = 0.0
 
-        aura.fillColor = UIColor.yellow.withAlphaComponent(0.25)
-        aura.strokeColor = .yellow
-        aura.lineWidth = 4
-        aura.glowWidth = 15
-
-        aura.position = .zero
-        aura.zPosition = -1
-
-        player.addChild(aura)
-
-        fistAura = aura
-        
-        player.color = .yellow
-        player.colorBlendFactor = 0.25
-
-        // Gentle glowing animation
-        let glow = SKAction.sequence([
-            .fadeAlpha(to: 0.65, duration: 0.4),
-            .fadeAlpha(to: 1.0, duration: 0.4)
-        ])
-
-        aura.run(
-            .repeatForever(glow),
-            withKey: "auraGlow"
-        )
+        // Make the entire character solid yellow
+        player.shader = fistYellowShader
     }
 
     // MARK: - Flash Fist Aura
@@ -1996,47 +2337,45 @@ class GameScene: SKScene {
 
         isFistFlashing = true
 
-        fistAura?.removeAction(forKey: "auraGlow")
+        player.removeAction(forKey: "fistPlayerFlash")
 
         let flash = SKAction.sequence([
-            .fadeAlpha(to: 0.15, duration: 0.25),
-            .fadeAlpha(to: 1.0, duration: 0.25)
-        ])
 
-        fistAura?.run(
-            .repeatForever(flash),
-            withKey: "auraFlash"
-        )
-        
-        let playerFlash = SKAction.sequence([
-            .colorize(
-                withColorBlendFactor: 0.0,
-                duration: 0.25
-            ),
-            .colorize(
-                withColorBlendFactor: 0.25,
-                duration: 0.25
-            )
+            .run { [weak self] in
+                self?.player.shader = nil
+            },
+
+            .wait(forDuration: 0.25),
+
+            .run { [weak self] in
+                guard let self = self else { return }
+
+                self.player.shader = self.fistYellowShader
+            },
+
+            .wait(forDuration: 0.25)
         ])
 
         player.run(
-            .repeatForever(playerFlash),
+            .repeatForever(flash),
             withKey: "fistPlayerFlash"
         )
     }
 
     // MARK: - Remove Fist Aura
     func removeFistAura() {
-        
+
         player.removeAction(forKey: "fistPlayerFlash")
 
         fistAura?.removeAllActions()
         fistAura?.removeFromParent()
-
         fistAura = nil
+
         isFistFlashing = false
 
-        player.colorBlendFactor = 0
+        // Restore the original character appearance
+        player.shader = nil
+        player.colorBlendFactor = 0.0
     }
     
     // MARK: - Shield Collection Sound
@@ -2073,6 +2412,7 @@ class GameScene: SKScene {
 
         isShieldActive = true
 
+        // MARK: - Main Shield Barrier
         let barrier = SKShapeNode(
             ellipseOf: CGSize(width: 90, height: 120)
         )
@@ -2088,14 +2428,76 @@ class GameScene: SKScene {
 
         shieldBarrier = barrier
 
+        // MARK: - Shield Ripple Effect
+        for index in 0..<3 {
+
+            let ripple = SKShapeNode(
+                ellipseOf: CGSize(width: 90, height: 120)
+            )
+
+            ripple.fillColor = .clear
+            ripple.strokeColor = UIColor(
+                red: 0.5,
+                green: 0.9,
+                blue: 1.0,
+                alpha: 1.0
+            )
+
+            ripple.lineWidth = 2.5
+            ripple.glowWidth = 4
+            ripple.zPosition = 2
+            ripple.position = .zero
+
+            ripple.setScale(0.35)
+            ripple.alpha = 0
+
+            barrier.addChild(ripple)
+
+            // Expand outward
+            let expand = SKAction.scale(
+                to: 1.0,
+                duration: 1.5
+            )
+
+            // Fade in and out
+            let fade = SKAction.sequence([
+                .fadeIn(withDuration: 0.15),
+                .fadeOut(withDuration: 1.35)
+            ])
+
+            // Reset the ripple
+            let reset = SKAction.run { [weak ripple] in
+                ripple?.setScale(0.35)
+                ripple?.alpha = 0
+            }
+
+            let rippleAnimation = SKAction.sequence([
+                .group([
+                    expand,
+                    fade
+                ]),
+                reset
+            ])
+
+            // Stagger each ripple
+            ripple.run(.sequence([
+                .wait(forDuration: Double(index) * 0.5),
+                .repeatForever(rippleAnimation)
+            ]), withKey: "shieldRipple")
+        }
+
+        // MARK: - Outer Shield Pulse
         let pulse = SKAction.sequence([
-            .fadeAlpha(to: 0.5, duration: 0.6),
-            .fadeAlpha(to: 1.0, duration: 0.6)
+            .fadeAlpha(to: 0.7, duration: 0.8),
+            .fadeAlpha(to: 1.0, duration: 0.8)
         ])
 
-        barrier.run(.repeatForever(pulse))
+        barrier.run(
+            .repeatForever(pulse),
+            withKey: "shieldPulse"
+        )
     }
-
+    
     // MARK: - Remove Shield
     func removeShield() {
 
@@ -2181,17 +2583,25 @@ class GameScene: SKScene {
     ) -> SKTexture {
 
         guard let image = UIImage(named: imageNamed) else {
+            print("Coin image not found: \(imageNamed)")
             return SKTexture(imageNamed: imageNamed)
         }
 
-        let padding = thickness * 2
+        let imageSize = CGSize(width: 64, height: 64)
 
         let canvasSize = CGSize(
-            width: image.size.width + padding,
-            height: image.size.height + padding
+            width: imageSize.width + thickness * 2,
+            height: imageSize.height + thickness * 2
         )
 
-        let renderer = UIGraphicsImageRenderer(size: canvasSize)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+
+        let renderer = UIGraphicsImageRenderer(
+            size: canvasSize,
+            format: format
+        )
 
         let outlinedImage = renderer.image { _ in
 
@@ -2200,100 +2610,192 @@ class GameScene: SKScene {
                 renderingMode: .alwaysOriginal
             )
 
-            // Draw the black outline around the image
+            // Draw the black outline
             for degree in stride(from: 0, to: 360, by: 15) {
 
                 let angle = CGFloat(degree) * .pi / 180
 
-                let x = thickness + cos(angle) * thickness
-                let y = thickness + sin(angle) * thickness
-
-                blackImage.draw(at: CGPoint(x: x, y: y))
+                blackImage.draw(in: CGRect(
+                    x: thickness + cos(angle) * thickness,
+                    y: thickness + sin(angle) * thickness,
+                    width: imageSize.width,
+                    height: imageSize.height
+                ))
             }
 
-            // Draw the original coin over the outline
-            image.draw(at: CGPoint(
+            // Draw the original coin
+            image.draw(in: CGRect(
                 x: thickness,
-                y: thickness
+                y: thickness,
+                width: imageSize.width,
+                height: imageSize.height
             ))
         }
 
         return SKTexture(image: outlinedImage)
     }
 
+    // MARK: - Spawn Regular Coins
     func spawnCoin() {
 
-        let coin = SKSpriteNode(texture: coinTextures[0])
-
-        coin.size = coinSize
-        coin.name = "coin"
-        coin.zPosition = 5
-
-        // Spawn just beyond the right side of the screen
         let spawnX = size.width + coinSize.width / 2
 
-        coin.position = CGPoint(
-            x: spawnX,
-            y: CGFloat.random(in: coinMinimumY...coinMaximumY)
-        )
+        // Try to find a safe spawning area
+        for _ in 0..<20 {
 
-        // Spinning coin animation
-        let spinAnimation = SKAction.animate(
-            with: coinTextures,
-            timePerFrame: 0.10,
-            resize: false,
-            restore: false
-        )
+            let spawnY = CGFloat.random(
+                in: coinMinimumY...coinMaximumY
+            )
 
-        coin.run(
-            .repeatForever(spinAnimation),
-            withKey: "coinSpin"
-        )
+            // Calculate all three coin positions
+            let positions = (0..<coinsPerGroup).map { index in
 
-        addChild(coin)
-        coins.append(coin)
-    }
-    
-    func spawnSuperCoin() {
+                CGPoint(
+                    x: spawnX + CGFloat(index) * coinSpacing,
+                    y: spawnY
+                )
+            }
 
-        let superCoin = SKSpriteNode(texture: superCoinTextures[0])
+            // Calculate the area occupied by the entire row
+            let groupFrame = CGRect(
+                x: spawnX - coinSize.width / 2,
+                y: spawnY - coinSize.height / 2,
+                width: coinSize.width +
+                    CGFloat(coinsPerGroup - 1) * coinSpacing,
+                height: coinSize.height
+            )
 
-        superCoin.size = superCoinSize
-        superCoin.name = "superCoin"
-        superCoin.zPosition = 5
+            let safeArea = groupFrame.insetBy(
+                dx: -coinSafetyGap,
+                dy: -coinSafetyGap
+            )
 
-        // Spawn beyond the right edge
-        let spawnX = size.width + superCoinSize.width / 2
+            // Prevent spawning near super coins
+            let overlapsSuperCoin = superCoins.contains { superCoin in
 
-        superCoin.position = CGPoint(
-            x: spawnX,
-            y: CGFloat.random(in: coinMinimumY...coinMaximumY)
-        )
+                safeArea.intersects(superCoin.frame)
+            }
 
-        // Prevent overlap with existing coins
-        let overlapsRegularCoin = coins.contains { coin in
-            superCoin.frame.intersects(coin.frame)
-        }
+            if overlapsSuperCoin {
+                continue
+            }
+            
+            if powerUps.contains(where: {
+                groupFrame.insetBy(
+                    dx: -powerUpSafetyGap,
+                    dy: -powerUpSafetyGap
+                ).intersects($0.frame)
+            }) {
+                continue
+            }
 
-        if overlapsRegularCoin {
+            // Spawn all three coins
+            for position in positions {
+
+                let coin = SKSpriteNode(
+                    texture: coinTextures[0]
+                )
+
+                coin.size = coinSize
+                coin.name = "coin"
+                coin.zPosition = 5
+                coin.position = position
+
+                // Spinning animation
+                let spinAnimation = SKAction.animate(
+                    with: coinTextures,
+                    timePerFrame: 0.10,
+                    resize: false,
+                    restore: false
+                )
+
+                coin.run(
+                    .repeatForever(spinAnimation),
+                    withKey: "coinSpin"
+                )
+
+                addChild(coin)
+                coins.append(coin)
+            }
+
             return
         }
-        
-        // MARK: - Super Coin Shining Animation
-        let shineAnimation = SKAction.animate(
-            with: superCoinTextures,
-            timePerFrame: 0.12,
-            resize: false,
-            restore: false
-        )
+    }
+    
+    // MARK: - Spawn Super Coin
+    func spawnSuperCoin() {
 
-        superCoin.run(
-            .repeatForever(shineAnimation),
-            withKey: "superCoinShine"
-        )
+        let spawnX = size.width + superCoinSize.width / 2
 
-        addChild(superCoin)
-        superCoins.append(superCoin)
+        // Try to find a safe spawning area
+        for _ in 0..<20 {
+
+            let spawnY = CGFloat.random(
+                in: coinMinimumY...coinMaximumY
+            )
+
+            let spawnFrame = CGRect(
+                x: spawnX - superCoinSize.width / 2,
+                y: spawnY - superCoinSize.height / 2,
+                width: superCoinSize.width,
+                height: superCoinSize.height
+            )
+
+            let safeArea = spawnFrame.insetBy(
+                dx: -coinSafetyGap,
+                dy: -coinSafetyGap
+            )
+
+            // Prevent overlap with regular coins
+            let overlapsRegularCoin = coins.contains { coin in
+
+                safeArea.intersects(coin.frame)
+            }
+
+            if overlapsRegularCoin {
+                continue
+            }
+            
+            if powerUps.contains(where: {
+                spawnFrame.insetBy(
+                    dx: -powerUpSafetyGap,
+                    dy: -powerUpSafetyGap
+                ).intersects($0.frame)
+            }) {
+                continue
+            }
+
+            let superCoin = SKSpriteNode(
+                texture: superCoinTextures[0]
+            )
+
+            superCoin.size = superCoinSize
+            superCoin.name = "superCoin"
+            superCoin.zPosition = 5
+
+            superCoin.position = CGPoint(
+                x: spawnX,
+                y: spawnY
+            )
+
+            // Shining animation
+            let shineAnimation = SKAction.animate(
+                with: superCoinTextures,
+                timePerFrame: 0.12,
+                resize: false,
+                restore: false
+            )
+
+            superCoin.run(
+                .repeatForever(shineAnimation),
+                withKey: "superCoinShine"
+            )
+
+            addChild(superCoin)
+            superCoins.append(superCoin)
+
+            return
+        }
     }
     
     // MARK: - Play Coin Sound
@@ -2324,33 +2826,110 @@ class GameScene: SKScene {
         isSuperCoin: Bool = false
     ) {
 
-        // Create sparkle image
-        let sparkle = SKSpriteNode(
-            imageNamed: "coinSparkle"
-        )
+        let burst = SKNode()
+        burst.position = position
+        burst.zPosition = 20
 
-        sparkle.position = position
+        addChild(burst)
 
-        // Make the effect larger for super coins
-        if isSuperCoin {
-            sparkle.size = CGSize(width: 65, height: 75)
-        } else {
-            sparkle.size = CGSize(width: 40, height: 50)
+        let particleCount = 12
+        let duration: TimeInterval = 0.45
+        let effectScale: CGFloat = isSuperCoin ? 1.5 : 1.0
+
+        for index in 0..<particleCount {
+
+            let angle = CGFloat(index) /
+                CGFloat(particleCount) * 2 * .pi
+
+            let lineLength = CGFloat.random(in: 7...14)
+                * effectScale
+
+            // Create a golden streak
+            let path = UIBezierPath()
+
+            path.move(to: .zero)
+
+            path.addLine(
+                to: CGPoint(x: lineLength, y: 0)
+            )
+
+            let streak = SKShapeNode(path: path.cgPath)
+
+            streak.strokeColor = index % 3 == 0
+                ? UIColor(red: 1, green: 0.95, blue: 0.6, alpha: 1)
+                : UIColor(red: 1, green: 0.78, blue: 0.2, alpha: 1)
+
+            streak.lineWidth = 2.5 * effectScale
+            streak.lineCap = .round
+            streak.glowWidth = 1.5
+            streak.zRotation = angle
+
+            let startDistance: CGFloat = 5 * effectScale
+
+            streak.position = CGPoint(
+                x: cos(angle) * startDistance,
+                y: sin(angle) * startDistance
+            )
+
+            streak.setScale(0.5)
+
+            burst.addChild(streak)
+
+            // Burst outward
+            let distance = CGFloat.random(in: 22...35)
+                * effectScale
+
+            let moveOut = SKAction.moveBy(
+                x: cos(angle) * distance,
+                y: sin(angle) * distance,
+                duration: duration
+            )
+
+            moveOut.timingMode = .easeOut
+
+            // Grow, then shrink
+            let grow = SKAction.scale(
+                to: 1.0,
+                duration: 0.10
+            )
+
+            let shrink = SKAction.scale(
+                to: 0.05,
+                duration: 0.35
+            )
+
+            let scaleAnimation = SKAction.sequence([
+                grow,
+                shrink
+            ])
+
+            // Disappear toward the end
+            let fade = SKAction.sequence([
+                .wait(forDuration: 0.20),
+                .fadeOut(withDuration: 0.25)
+            ])
+
+            streak.run(
+                .sequence([
+                    .group([
+                        moveOut,
+                        scaleAnimation,
+                        fade
+                    ]),
+                    .removeFromParent()
+                ])
+            )
         }
 
-        sparkle.zPosition = 20
-
-        addChild(sparkle)
-
-        // Keep sparkle visible for one second
-        sparkle.run(
-            SKAction.sequence([
-                SKAction.wait(forDuration: 0.35),
-                SKAction.removeFromParent()
+        // Remove the completed effect
+        burst.run(
+            .sequence([
+                .wait(forDuration: duration),
+                .removeFromParent()
             ])
         )
 
-        // Play coin collection sound
+        // Play existing coin collection sound
         playCoinSound()
     }
     
@@ -2440,6 +3019,19 @@ class GameScene: SKScene {
         return SKAction.repeatForever(animation)
     }
     
+    // MARK: - Flappy Bird Animation
+    func createFlappyBirdAnimation() -> SKAction {
+
+        let animation = SKAction.animate(
+            with: flappyBirdTextures,
+            timePerFrame: 0.10,
+            resize: false,
+            restore: false
+        )
+
+        return SKAction.repeatForever(animation)
+    }
+
     // MARK: - Spawn Bee Enemy
     func spawnBeeEnemy() {
 
@@ -2490,6 +3082,70 @@ class GameScene: SKScene {
         beeEnemies.append(bee)
     }
     
+    // MARK: - Spawn Flappy Bird
+    func spawnFlappyBirdEnemy() {
+
+        let bird = SKSpriteNode(
+            texture: flappyBirdTextures[0]
+        )
+
+        bird.name = "flappyBird"
+        bird.size = flappyBirdSize
+        bird.zPosition = 5
+        bird.xScale = -1
+
+        // Lowest safe flying height
+        let minimumHeight =
+            groundHeight + 95 + flappyBirdSize.height / 2 + 20
+
+        // Highest flying position
+        let maximumHeight = max(
+            minimumHeight,
+            size.height - 100
+        )
+
+        bird.position = CGPoint(
+            x: size.width + 50,
+            y: maximumHeight
+        )
+
+        // Wing-flapping animation
+        bird.run(
+            createFlappyBirdAnimation(),
+            withKey: "birdWingAnimation"
+        )
+
+        // Swoop downward
+        let swoopDown = SKAction.moveTo(
+            y: minimumHeight,
+            duration: 1.2
+        )
+
+        swoopDown.timingMode = .easeInEaseOut
+
+        // Fly back upward
+        let swoopUp = SKAction.moveTo(
+            y: maximumHeight,
+            duration: 1.2
+        )
+
+        swoopUp.timingMode = .easeInEaseOut
+
+        // Continuously swoop up and down
+        let swoopAnimation = SKAction.sequence([
+            swoopDown,
+            swoopUp
+        ])
+
+        bird.run(
+            .repeatForever(swoopAnimation),
+            withKey: "birdFlyingAnimation"
+        )
+
+        addChild(bird)
+        flappyBirdEnemies.append(bird)
+    }
+    
     // MARK: - Update Bee Enemies
     func updateBeeEnemies(deltaTime: CGFloat) {
 
@@ -2526,6 +3182,49 @@ class GameScene: SKScene {
                 // Remove the bee after it leaves the screen
                    bee.removeFromParent()
                    beeEnemies.removeAll { $0 === bee }
+            }
+        }
+    }
+    
+    // MARK: - Update Flappy Bird Enemies
+    func updateFlappyBirdEnemies(deltaTime: CGFloat) {
+
+        for bird in flappyBirdEnemies.reversed() {
+
+            // Move toward the left
+            bird.position.x -= flappyBirdSpeed * deltaTime
+
+            // Check collision with the player
+            if bird.frame.intersects(player.frame) {
+
+                // Destroy bird when fist is active
+                if isFistActive {
+
+                    destroyEnemy(bird)
+
+                    flappyBirdEnemies.removeAll {
+                        $0 === bird
+                    }
+
+                    continue
+                }
+
+                // Damage the player
+                takeDamage()
+
+                if isGameOver {
+                    return
+                }
+            }
+
+            // Remove bird after leaving the screen
+            if bird.position.x < -60 {
+
+                bird.removeFromParent()
+
+                flappyBirdEnemies.removeAll {
+                    $0 === bird
+                }
             }
         }
     }
@@ -2580,6 +3279,11 @@ class GameScene: SKScene {
 
         guard !overlapsLand else { return }
         
+        guard !grumpyEnemies.contains(where: {
+            apple.frame.insetBy(dx: -25, dy: -25)
+                .intersects($0.frame)
+        }) else { return }
+        
         addChild(apple)
         appleEnemies.append(apple)
     }
@@ -2588,8 +3292,11 @@ class GameScene: SKScene {
     func updateAppleEnemies(deltaTime: CGFloat) {
         for apple in appleEnemies.reversed() {
 
-            // Move left at normal speed
-            apple.position.x -= appleSpeed * deltaTime
+            moveEnemySafely(
+                apple,
+                speed: appleSpeed,
+                deltaTime: deltaTime
+            )
 
             // Detect collision with player
             if apple.frame.intersects(player.frame) {
@@ -2645,6 +3352,11 @@ class GameScene: SKScene {
 
         guard !overlapsApple else { return }
         
+        guard !grumpyEnemies.contains(where: {
+            monster.frame.insetBy(dx: -25, dy: -25)
+                .intersects($0.frame)
+        }) else { return }
+        
         addChild(monster)
         landEnemies.append(monster)
     }
@@ -2654,7 +3366,11 @@ class GameScene: SKScene {
         for monster in landEnemies.reversed() {
 
             // Move at the same speed as the background
-            monster.position.x -= backgroundSpeed * deltaTime
+            moveEnemySafely(
+                monster,
+                speed: backgroundSpeed,
+                deltaTime: deltaTime
+            )
 
             if monster.frame.intersects(player.frame) {
                 
@@ -2681,6 +3397,285 @@ class GameScene: SKScene {
 
                 landEnemies.removeAll {
                     $0 === monster
+                }
+            }
+        }
+    }
+    
+    // MARK: - Grumpy Monster Animation
+    func createGrumpyAnimation() -> SKAction {
+
+        let animation = SKAction.animate(
+            with: grumpyTextures,
+            timePerFrame: 0.08,
+            resize: false,
+            restore: false
+        )
+
+        return SKAction.repeatForever(animation)
+    }
+    
+    // MARK: - Grumpy Falling Warning
+    func showGrumpyWarning(at x: CGFloat) {
+
+        let warning = SKNode()
+
+        warning.name = "grumpyWarning"
+        warning.zPosition = 4
+        warning.position.x = x
+
+        let path = UIBezierPath()
+
+        let halfWidth = grumpySize.width / 2 + 5
+
+        // Create two vertical dashed lines
+        for offset in [-halfWidth, halfWidth] {
+
+            var y = groundHeight
+
+            while y < size.height {
+
+                path.move(to: CGPoint(
+                    x: offset,
+                    y: y
+                ))
+
+                path.addLine(to: CGPoint(
+                    x: offset,
+                    y: min(y + 15, size.height)
+                ))
+
+                y += 25
+            }
+        }
+
+        let lines = SKShapeNode(path: path.cgPath)
+
+        lines.strokeColor = .red
+        lines.lineWidth = 3
+        lines.glowWidth = 2
+        lines.lineCap = .round
+
+        warning.addChild(lines)
+        addChild(warning)
+
+        grumpyWarning = warning
+
+        // Blink the warning lines
+        warning.run(
+            .repeatForever(
+                .sequence([
+                    .fadeAlpha(to: 0.2, duration: 0.15),
+                    .fadeAlpha(to: 1.0, duration: 0.15)
+                ])
+            )
+        )
+    }
+
+    // MARK: - Spawn Grumpy Monster
+    // MARK: - Spawn Grumpy Monster
+    func spawnGrumpyEnemy() {
+
+        guard grumpyWarning == nil else { return }
+
+        let minimumX = size.width * 0.25
+        let maximumX = size.width - grumpySize.width / 2 - 15
+
+        guard minimumX <= maximumX else { return }
+
+        let enemies =
+            appleEnemies + landEnemies + grumpyEnemies
+
+        for _ in 0..<30 {
+
+            let spawnX = CGFloat.random(
+                in: minimumX...maximumX
+            )
+
+            let safeWidth =
+                grumpySize.width / 2 + grumpyEnemySafetyGap
+
+            // Check whether the falling area is clear
+            let overlapsEnemy = enemies.contains { enemy in
+
+                spawnX + safeWidth >= enemy.frame.minX &&
+                spawnX - safeWidth <= enemy.frame.maxX
+            }
+
+            guard !overlapsEnemy else { continue }
+
+            // Display the red warning lines
+            showGrumpyWarning(at: spawnX)
+
+            // Wait before dropping Grumpy
+            grumpyWarning?.run(
+                .sequence([
+
+                    .wait(forDuration: grumpyWarningDuration),
+
+                    .run { [weak self] in
+
+                        guard let self = self else { return }
+
+                        // Remove the warning lines
+                        self.grumpyWarning?.removeFromParent()
+                        self.grumpyWarning = nil
+
+                        guard self.currentLevel == 1,
+                              !self.isGameOver,
+                              !self.isLevelTransitioning
+                        else { return }
+
+                        // Create Grumpy
+                        let grumpy = SKSpriteNode(
+                            texture: self.grumpyTextures[0]
+                        )
+
+                        grumpy.name = "grumpy"
+                        grumpy.size = self.grumpySize
+                        grumpy.zPosition = 5
+
+                        // Drop at the exact warning location
+                        grumpy.position = CGPoint(
+                            x: spawnX,
+                            y: self.size.height +
+                                self.grumpySize.height / 2
+                        )
+
+                        // Continuously animate Grumpy
+                        grumpy.run(
+                            self.createGrumpyAnimation(),
+                            withKey: "grumpyAnimation"
+                        )
+
+                        self.addChild(grumpy)
+                        self.grumpyEnemies.append(grumpy)
+                    }
+                ]),
+                withKey: "grumpyDrop"
+            )
+
+            return
+        }
+    }
+    
+    // MARK: - Enemy Separation
+    func moveEnemySafely(
+        _ enemy: SKSpriteNode,
+        speed: CGFloat,
+        deltaTime: CGFloat
+    ) {
+
+        var nextX = enemy.position.x - speed * deltaTime
+
+        let enemies =
+            appleEnemies + landEnemies + grumpyEnemies
+
+        for other in enemies {
+
+            guard other !== enemy else { continue }
+
+            guard other.position.x < enemy.position.x
+            else { continue }
+
+            let verticalOverlap =
+                enemy.frame.minY < other.frame.maxY &&
+                enemy.frame.maxY > other.frame.minY
+
+            guard verticalOverlap else { continue }
+
+            let minimumX =
+                other.frame.maxX +
+                enemy.size.width / 2 +
+                grumpyEnemySafetyGap
+
+            nextX = max(
+                nextX,
+                min(enemy.position.x, minimumX)
+            )
+        }
+
+        enemy.position.x = nextX
+    }
+    
+    // MARK: - Update Grumpy Monsters
+    func updateGrumpyEnemies(deltaTime: CGFloat) {
+
+        for grumpy in grumpyEnemies.reversed() {
+
+            let landingHeight =
+                groundHeight + grumpy.size.height / 2
+
+            if grumpy.position.y > landingHeight {
+
+                // Calculate the next falling position
+                let nextY = max(
+                    landingHeight,
+                    grumpy.position.y - grumpyFallSpeed * deltaTime
+                )
+
+                // Calculate Grumpy's next collision area
+                let nextFrame = CGRect(
+                    x: grumpy.position.x - grumpy.size.width / 2,
+                    y: nextY - grumpy.size.height / 2,
+                    width: grumpy.size.width,
+                    height: grumpy.size.height
+                )
+
+                // Check all other Level 1 enemies
+                let otherEnemies =
+                    appleEnemies + landEnemies + grumpyEnemies
+
+                let blocked = otherEnemies.contains { enemy in
+
+                    enemy !== grumpy &&
+                    nextFrame.insetBy(dx: -5, dy: -5)
+                        .intersects(enemy.frame)
+                }
+
+                // Only fall if the path is clear
+                if !blocked {
+                    grumpy.position.y = nextY
+                }
+
+            } else {
+
+                // Move left without touching other enemies
+                moveEnemySafely(
+                    grumpy,
+                    speed: grumpySpeed,
+                    deltaTime: deltaTime
+                )
+            }
+
+            // Player collision
+            if grumpy.frame.intersects(player.frame) {
+
+                if isFistActive {
+
+                    destroyEnemy(grumpy)
+
+                    grumpyEnemies.removeAll {
+                        $0 === grumpy
+                    }
+
+                    continue
+                }
+
+                takeDamage()
+
+                if isGameOver {
+                    return
+                }
+            }
+
+            // Remove monster when it leaves the screen
+            if grumpy.position.x < -grumpy.size.width {
+
+                grumpy.removeFromParent()
+
+                grumpyEnemies.removeAll {
+                    $0 === grumpy
                 }
             }
         }
@@ -3403,21 +4398,124 @@ class GameScene: SKScene {
         skullEnemies.removeAll { $0.parent == nil }
     }
     
+    // MARK: - Enemy Destruction Sound
+    func playEnemyDestroySound() {
+
+        run(SKAction.playSoundFileNamed(
+            "enemyDestroy.mp3",
+            waitForCompletion: false
+        ))
+    }
+    
     // MARK: - Destroy Enemy
     func destroyEnemy(_ enemy: SKSpriteNode) {
 
-        enemy.removeAllActions()
+        let explosionPosition = enemy.position
 
-        enemy.run(
-            .sequence([
+        enemy.removeAllActions()
+        enemy.removeFromParent()
+
+        // Show smoke explosion
+        showEnemyExplosion(at: explosionPosition)
+
+        // Play poof sound
+        playEnemyDestroySound()
+    }
+    
+    // MARK: - Enemy Smoke Explosion
+    func showEnemyExplosion(at position: CGPoint) {
+
+        let explosion = SKNode()
+
+        explosion.position = position
+        explosion.zPosition = 20
+
+        addChild(explosion)
+
+        for index in 0..<12 {
+
+            let smokeSize = CGFloat.random(in: 8...15)
+
+            let smoke = SKNode()
+
+            // Create a clustered smoke cloud
+            for _ in 0..<4 {
+
+                let puff = SKShapeNode(
+                    circleOfRadius: smokeSize * 0.5
+                )
+
+                let shade = CGFloat.random(in: 0.65...0.95)
+
+                puff.fillColor = UIColor(
+                    white: shade,
+                    alpha: 1.0
+                )
+
+                puff.strokeColor = .clear
+
+                puff.position = CGPoint(
+                    x: CGFloat.random(in: -5...5),
+                    y: CGFloat.random(in: -5...5)
+                )
+
+                smoke.addChild(puff)
+            }
+
+            smoke.position = .zero
+            smoke.setScale(0.1)
+
+            explosion.addChild(smoke)
+
+            // Spread smoke in every direction
+            let angle = CGFloat(index) / 12 * 2 * .pi
+            let distance = CGFloat.random(in: 30...55)
+
+            let moveOut = SKAction.moveBy(
+                x: cos(angle) * distance,
+                y: sin(angle) * distance,
+                duration: 0.65
+            )
+
+            moveOut.timingMode = .easeOut
+
+            // Expand the smoke cloud
+            let expand = SKAction.scale(
+                to: 1.2,
+                duration: 0.15
+            )
+
+            // Shrink as the smoke disappears
+            let shrink = SKAction.scale(
+                to: 0.1,
+                duration: 0.5
+            )
+
+            let scaleAnimation = SKAction.sequence([
+                expand,
+                shrink
+            ])
+
+            let fade = SKAction.sequence([
+                .wait(forDuration: 0.15),
+                .fadeOut(withDuration: 0.5)
+            ])
+
+            smoke.run(.sequence([
                 .group([
-                    .scale(to: 1.3, duration: 0.15),
-                    .fadeOut(withDuration: 0.15),
-                    .rotate(byAngle: .pi / 4, duration: 0.15)
+                    moveOut,
+                    scaleAnimation,
+                    fade
                 ]),
                 .removeFromParent()
-            ])
-        )
+            ]))
+        }
+
+        // Remove the explosion after it finishes
+        explosion.run(.sequence([
+            .wait(forDuration: 0.7),
+            .removeFromParent()
+        ]))
     }
     
     // MARK: - Create Gradient Transition
@@ -3493,6 +4591,10 @@ class GameScene: SKScene {
 
         isRestarting = true
         isLevelTransitioning = true
+        
+        grumpyWarning?.removeAllActions()
+        grumpyWarning?.removeFromParent()
+        grumpyWarning = nil
 
         movingLeft = false
         movingRight = false
@@ -3787,12 +4889,16 @@ class GameScene: SKScene {
 
             appleSpawnTimer += deltaTime
             landSpawnTimer += deltaTime
+            grumpySpawnTimer += deltaTime
 
+            // Spawn Apple Monsters
             if appleSpawnTimer >= appleSpawnInterval {
+
                 spawnAppleEnemy()
                 appleSpawnTimer = 0
             }
 
+            // Spawn Land Monsters
             if landSpawnTimer >= landSpawnInterval {
 
                 spawnLandEnemy()
@@ -3803,22 +4909,52 @@ class GameScene: SKScene {
                 )
             }
 
+            // Spawn Grumpy Monsters
+            if grumpySpawnTimer >= grumpySpawnInterval {
+
+                spawnGrumpyEnemy()
+                grumpySpawnTimer = 0
+            }
+
+            // Update Apple Monsters
             updateAppleEnemies(deltaTime: deltaTime)
 
             if isGameOver { return }
 
+            // Update Land Monsters
             updateLandEnemies(deltaTime: deltaTime)
 
+            if isGameOver { return }
+
+            // Update Grumpy Monsters
+            updateGrumpyEnemies(deltaTime: deltaTime)
+            
         case 2:
 
+            // MARK: - Spawn Bees
             beeSpawnTimer += deltaTime
 
             if beeSpawnTimer >= beeSpawnInterval {
+
                 spawnBeeEnemy()
                 beeSpawnTimer = 0
             }
 
+            // MARK: - Spawn Flappy Birds
+            flappyBirdSpawnTimer += deltaTime
+
+            if flappyBirdSpawnTimer >= flappyBirdSpawnInterval {
+
+                spawnFlappyBirdEnemy()
+                flappyBirdSpawnTimer = 0
+            }
+
+            // Update both flying enemies
             updateBeeEnemies(deltaTime: deltaTime)
+
+            if isGameOver { return }
+
+            updateFlappyBirdEnemies(deltaTime: deltaTime)
 
         default:
             break

@@ -74,6 +74,9 @@ struct GameView: UIViewRepresentable {
 
         // Keep the game targeting 60 FPS
         view.preferredFramesPerSecond = 60
+        
+        view.ignoresSiblingOrder = false
+        view.shouldCullNonVisibleNodes = false
 
         // Hide performance statistics
         view.showsFPS = false
